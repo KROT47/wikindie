@@ -10,13 +10,27 @@ import { isRole, type Role } from './jwt.js'
 export interface StoredUser {
   id: string
   username: string
-  passwordHash: string
+  /** Absent for OIDC users, who have no password. */
+  passwordHash?: string
+  /** Missing means 'local' so older users.json files keep working. */
+  auth?: 'local' | 'oidc'
+  oidc?: OidcIdentity
   role: Role
   createdAt: string
   updatedAt: string
 }
 
-export type PublicUser = Omit<StoredUser, 'passwordHash'>
+export interface OidcIdentity {
+  issuer: string
+  sub: string
+  email?: string
+}
+
+export function isLocalUser(user: StoredUser) {
+  return user.auth !== 'oidc'
+}
+
+export type PublicUser = Omit<StoredUser, 'passwordHash' | 'auth'> & { auth: 'local' | 'oidc' }
 
 interface UsersFile {
   version: 1
@@ -31,8 +45,18 @@ function usersPath() {
 }
 
 function publicUser(user: StoredUser): PublicUser {
-  const { passwordHash: _passwordHash, ...safeUser } = user
-  return safeUser
+  const { passwordHash: _passwordHash, auth, ...safeUser } = user
+  return { ...safeUser, auth: auth ?? 'local' }
+}
+
+function isOidcIdentity(value: unknown): value is OidcIdentity {
+  if (!value || typeof value !== 'object') return false
+  const { issuer, sub, email } = value as Record<string, unknown>
+  return typeof issuer === 'string' && typeof sub === 'string' && (email === undefined || typeof email === 'string')
+}
+
+function localAdminCount(store: UsersFile) {
+  return store.users.filter((item) => item.role === 'admin' && isLocalUser(item)).length
 }
 
 function ensureUsersFile(value: unknown): UsersFile {
@@ -45,7 +69,10 @@ function ensureUsersFile(value: unknown): UsersFile {
     if (
       typeof candidate.id !== 'string' ||
       typeof candidate.username !== 'string' ||
-      typeof candidate.passwordHash !== 'string' ||
+      (candidate.auth !== undefined && candidate.auth !== 'local' && candidate.auth !== 'oidc') ||
+      (candidate.auth === 'oidc'
+        ? !isOidcIdentity(candidate.oidc)
+        : typeof candidate.passwordHash !== 'string') ||
       !isRole(candidate.role) ||
       typeof candidate.createdAt !== 'string' ||
       typeof candidate.updatedAt !== 'string'
@@ -173,8 +200,9 @@ export async function updateUserRole(id: string, role: Role) {
     const store = await loadUsersStore()
     const user = store.users.find((item) => item.id === id)
     if (!user) throw notFound('User not found')
-    if (user.role === 'admin' && role !== 'admin' && store.users.filter((item) => item.role === 'admin').length <= 1) {
-      throw new AppError(400, 'Cannot demote the last admin user')
+    if (!isLocalUser(user)) throw new AppError(400, 'The role of an SSO user comes from the identity provider')
+    if (user.role === 'admin' && role !== 'admin' && localAdminCount(store) <= 1) {
+      throw new AppError(400, 'Cannot demote the last local admin user')
     }
 
     const updated = { ...user, role, updatedAt: new Date().toISOString() }
@@ -189,8 +217,8 @@ export async function deleteUser(id: string) {
     const store = await loadUsersStore()
     const user = store.users.find((item) => item.id === id)
     if (!user) throw notFound('User not found')
-    if (user.role === 'admin' && store.users.filter((item) => item.role === 'admin').length <= 1) {
-      throw new AppError(400, 'Cannot delete the last admin user')
+    if (user.role === 'admin' && isLocalUser(user) && localAdminCount(store) <= 1) {
+      throw new AppError(400, 'Cannot delete the last local admin user')
     }
 
     await saveUsersStore({ ...store, users: store.users.filter((item) => item.id !== id) })
@@ -199,6 +227,7 @@ export async function deleteUser(id: string) {
 }
 
 export async function verifyPassword(user: StoredUser, password: string) {
+  if (!user.passwordHash || !isLocalUser(user)) return false
   return argon2.verify(user.passwordHash, password)
 }
 
@@ -207,6 +236,7 @@ export async function changeUserPassword(id: string, newPassword: string) {
     const store = await loadUsersStore()
     const user = store.users.find((item) => item.id === id)
     if (!user) throw notFound('User not found')
+    if (!isLocalUser(user)) throw new AppError(400, 'SSO users have no password')
 
     const updated = {
       ...user,

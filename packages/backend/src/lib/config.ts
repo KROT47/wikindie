@@ -1,5 +1,6 @@
 import type { NextFunction, Request, Response } from 'express'
 import { AppError } from './errors.js'
+import { describeOidcMapping, parseOidcConfig, parsePasswordLoginMode } from './oidc-config.js'
 
 const truthyValues = new Set(['1', 'true', 'yes', 'on'])
 
@@ -18,6 +19,11 @@ export const publicReadonly = envFlag('WIKINDIE_PUBLIC_READONLY')
 export const publicDefaultPage = process.env.WIKINDIE_PUBLIC_DEFAULT_PAGE?.trim() || ''
 export const allowedHosts = new Set(csvEnv('WIKINDIE_ALLOWED_HOSTS'))
 export const corsOrigins = new Set(csvEnv('WIKINDIE_CORS_ORIGINS'))
+
+// Parsed at import time so an incomplete OIDC configuration stops the server at startup.
+export const oidcConfig = parseOidcConfig()
+export const passwordLoginMode = parsePasswordLoginMode(Boolean(oidcConfig))
+if (oidcConfig) console.log(`OIDC enabled (issuer ${oidcConfig.issuer}); role mapping: ${describeOidcMapping(oidcConfig)}; password login: ${passwordLoginMode}`)
 
 export function hostnameFromHostHeader(hostHeader: string | string[] | undefined) {
   const value = Array.isArray(hostHeader) ? hostHeader[0] : hostHeader
@@ -68,5 +74,8 @@ export function publicConfig() {
   return {
     publicReadonly,
     publicDefaultPage,
+    oidcEnabled: Boolean(oidcConfig),
+    oidcButtonLabel: oidcConfig?.buttonLabel ?? '',
+    passwordLogin: passwordLoginMode,
   }
 }
