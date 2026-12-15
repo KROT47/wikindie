@@ -1,9 +1,10 @@
 import { Router } from 'express'
 import type { NextFunction, Request, Response } from 'express'
 import { deleteApiKey, generateApiKey, listApiKeys, revokeApiKey } from '../lib/apikeys.js'
+import { passwordLoginMode } from '../lib/config.js'
 import { AppError } from '../lib/errors.js'
 import { capRole, isRole, signSession } from '../lib/jwt.js'
-import { changeUserPassword, findUserById, findUserByUsername, verifyPassword } from '../lib/users.js'
+import { changeUserPassword, isLocalUser, findUserById, findUserByUsername, verifyPassword } from '../lib/users.js'
 import { requireAuth, requireSessionAuth } from '../middleware/auth.js'
 
 export const authRouter = Router()
@@ -85,6 +86,10 @@ authRouter.post('/login', loginRateLimit, async (req, res) => {
   const user = await findUserByUsername(username)
   if (!user || !(await verifyPassword(user, password))) throw new AppError(401, 'Invalid credentials')
 
+  if (passwordLoginMode === 'admin-only' && !(isLocalUser(user) && user.role === 'admin')) {
+    throw new AppError(403, 'Password sign-in is limited to local administrators. Use SSO.')
+  }
+
   const session = { id: user.id, username: user.username, role: user.role }
   clearLoginRateLimit(req)
   res.json({ token: signSession(session), user: session })
@@ -109,6 +114,7 @@ authRouter.post('/password', requireSessionAuth, async (req, res) => {
 
   const user = (await findUserById(sessionUser.id)) ?? (await findUserByUsername(sessionUser.username))
   if (!user) throw new AppError(401, 'Authentication required')
+  if (!isLocalUser(user)) throw new AppError(400, 'SSO users have no password to change')
 
   assertPasswordChangeRateLimit(user.id)
 

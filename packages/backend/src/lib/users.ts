@@ -165,6 +165,66 @@ export async function findUserById(id: string) {
   return store.users.find((user) => user.id === id) ?? null
 }
 
+export async function findUserByOidc(issuer: string, sub: string) {
+  const store = await loadUsersStore()
+  return store.users.find((user) => user.auth === 'oidc' && user.oidc?.issuer === issuer && user.oidc.sub === sub) ?? null
+}
+
+export interface OidcProfile {
+  issuer: string
+  sub: string
+  email?: string
+  preferredUsername?: string
+  role: Role
+}
+
+/**
+ * Finds the user for issuer + sub (never by email or username) or creates one, and
+ * writes the role computed from the provider's claims. Lowering a role also lowers the
+ * user's API keys.
+ */
+export async function upsertOidcUser(profile: OidcProfile) {
+  return withUsersWriteLock(async () => {
+    const store = await loadUsersStore()
+    const now = new Date().toISOString()
+    const existing = store.users.find(
+      (user) => user.auth === 'oidc' && user.oidc?.issuer === profile.issuer && user.oidc.sub === profile.sub,
+    )
+
+    if (existing) {
+      const email = profile.email ?? existing.oidc?.email
+      const changed = existing.role !== profile.role || existing.oidc?.email !== email
+      if (!changed) return existing
+      const updated: StoredUser = {
+        ...existing,
+        role: profile.role,
+        oidc: { issuer: profile.issuer, sub: profile.sub, ...(email ? { email } : {}) },
+        updatedAt: now,
+      }
+      await saveUsersStore({ ...store, users: store.users.map((item) => (item.id === existing.id ? updated : item)) })
+      if (existing.role !== profile.role) await downgradeApiKeysForUser(existing.id, profile.role)
+      return updated
+    }
+
+    const base = (profile.preferredUsername || profile.email || profile.sub).trim() || profile.sub
+    const taken = new Set(store.users.map((user) => user.username.toLowerCase()))
+    let username = base
+    for (let n = 2; taken.has(username.toLowerCase()); n += 1) username = `${base}-${n}`
+
+    const user: StoredUser = {
+      id: randomUUID(),
+      username,
+      auth: 'oidc',
+      oidc: { issuer: profile.issuer, sub: profile.sub, ...(profile.email ? { email: profile.email } : {}) },
+      role: profile.role,
+      createdAt: now,
+      updatedAt: now,
+    }
+    await saveUsersStore({ ...store, users: [...store.users, user] })
+    return user
+  })
+}
+
 export async function listUsers() {
   const store = await loadUsersStore()
   return store.users.map(publicUser)

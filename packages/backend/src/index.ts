@@ -16,6 +16,7 @@ import { attachmentsRouter } from './routes/attachments.js'
 import { authRouter } from './routes/auth.js'
 import { filesRouter } from './routes/files.js'
 import { mcpRouter } from './routes/mcp.js'
+import { oidcRouter } from './routes/oidc.js'
 import { recentsRouter } from './routes/recents.js'
 
 import { statsRouter } from './routes/stats.js'
@@ -44,6 +45,7 @@ app.use((_req, res, next) => {
 app.use(cors({ origin: (origin, callback) => callback(null, isAllowedCorsOrigin(origin)) }))
 app.use(express.json({ limit: '2mb' }))
 app.get('/api/config', (_req, res) => res.json(publicConfig()))
+app.use('/api/auth/oidc', oidcRouter)
 app.use('/api/auth', authRouter)
 app.use('/api/admin', requireAuth, adminRouter)
 app.use('/api/recents', requireAuthOrPublicRead, recentsRouter)

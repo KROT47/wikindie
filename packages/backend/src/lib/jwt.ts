@@ -9,7 +9,7 @@ const roleRank = {
   admin: 2,
 } satisfies Record<Role, number>
 
-function secret() {
+export function sessionSecret() {
   const configured = process.env.JWT_SECRET
   if (configured) return configured
   if (process.env.NODE_ENV === 'production') throw new Error('JWT_SECRET is required in production')
@@ -35,11 +35,11 @@ export function capRole(role: Role, maxRole: Role) {
 }
 
 export function signSession(user: SessionUser) {
-  return jwt.sign(user, secret(), { expiresIn: '7d' })
+  return jwt.sign(user, sessionSecret(), { expiresIn: '7d' })
 }
 
 export function verifySession(token: string): SessionUser {
-  const payload = jwt.verify(token, secret())
+  const payload = jwt.verify(token, sessionSecret())
   if (!payload || typeof payload !== 'object') throw new Error('Invalid session payload')
 
   const { id, username, role } = payload as Record<string, unknown>
