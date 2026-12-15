@@ -19,7 +19,7 @@ import { findUserById, upsertOidcUser } from '../lib/users.js'
 
 export const oidcRouter = Router()
 
-const limit = ipRateLimit(30, 15 * 60 * 1000, 'Too many sign-in attempts. Try again later.')
+const limit = ipRateLimit(90, 15 * 60 * 1000, 'Too many sign-in attempts. Try again later.')
 
 function failure(code: OidcErrorCode) {
   return `/login?oidcError=${code}`

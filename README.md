@@ -204,11 +204,48 @@ Keep this hidden `.wikindie` directory with the rest of your workspace data. Bac
 | `WIKINDIE_PASSWORD_RATE_LIMIT_MAX` | `5` | Maximum failed password-change attempts per user in the rate-limit window. |
 | `WIKINDIE_PASSWORD_RATE_LIMIT_WINDOW_MS` | `900000` | Password-change rate-limit window in milliseconds. |
 | `WIKINDIE_ATTACHMENT_MAX_BYTES` | `26214400` | Maximum bytes accepted for one attachment upload. |
+| `WIKINDIE_SESSION_TTL` | `7d` | Lifetime of password-login sessions (`30m`, `12h`, `7d`). |
 | `PORT` | `3000` | Backend HTTP port. |
 
 `.env.example` documents the expected variables, but the Node app does not automatically load `.env` files. Pass variables through your shell, process manager, Docker, or hosting platform.
 
 Change `WIKINDIE_USER` and `JWT_SECRET` before exposing the app outside your local machine.
+
+### Single sign-on (OIDC)
+
+Wikindie can sign users in through any OpenID Connect provider (Discovery, authorization code flow with PKCE). It runs next to password login, and the local admin created from `WIKINDIE_USER` always keeps working, so a provider outage never locks you out. API keys (`wk_`), MCP and public read-only mode are unchanged. With no `WIKINDIE_OIDC_*` variables set, nothing changes.
+
+**At your provider**, create a client with:
+
+- authorization code grant with PKCE (S256); a client secret is optional (without one Wikindie acts as a public client);
+- redirect URI `<WIKINDIE_PUBLIC_URL>/api/auth/oidc/callback`;
+- post-logout redirect URI `<WIKINDIE_PUBLIC_URL>/login` (for provider logout);
+- scopes `openid profile email`, plus a claim that carries roles/groups (in the ID token, or in userinfo as a fallback).
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `WIKINDIE_OIDC_ISSUER` | unset | Issuer URL; discovery is read from `/.well-known/openid-configuration`. OIDC is enabled when this and the client ID are set. |
+| `WIKINDIE_OIDC_CLIENT_ID` | unset | Client ID. |
+| `WIKINDIE_OIDC_CLIENT_SECRET` | unset | Client secret (confidential client). Omit for a public PKCE-only client. |
+| `WIKINDIE_PUBLIC_URL` | unset | Public base URL of Wikindie; the redirect URI is derived from it. |
+| `WIKINDIE_OIDC_REDIRECT_URI` | derived | Overrides the redirect URI. |
+| `WIKINDIE_OIDC_POST_LOGOUT_URI` | `<origin>/login` | Where the provider sends the user after logout. |
+| `WIKINDIE_OIDC_SCOPES` | `openid profile email` | Requested scopes. |
+| `WIKINDIE_OIDC_ROLES_CLAIM` | unset | Claim name or dotted path holding roles (array of strings, a string, or an object whose keys are the roles). |
+| `WIKINDIE_OIDC_ADMIN_VALUES`, `..._EDITOR_VALUES`, `..._READONLY_VALUES` | unset | Comma-separated claim values granting each role; the highest matching role wins. |
+| `WIKINDIE_OIDC_DEFAULT_ROLE` | `deny` | Role for users with no matching value: `deny`, `readonly` or `editor`. |
+| `WIKINDIE_PASSWORD_LOGIN` | `admin-only` with OIDC, else `on` | `admin-only` limits password login to local admins. |
+| `WIKINDIE_OIDC_BUTTON_LABEL` | `Sign in with SSO` | Label of the login button. |
+| `WIKINDIE_OIDC_SESSION_TTL` | `12h` | Lifetime of SSO sessions. Signing in again is usually silent while the provider session is alive. |
+
+Behaviour worth knowing:
+
+- Users are created at first sign-in and linked by `issuer + sub` only, never by email or username, so an SSO user can not take over a local account.
+- The role is recomputed from the provider on every sign-in. A provider-side change applies at the next sign-in (or when the session expires); lowering a role also lowers that user's API keys. SSO users cannot have their role or password changed in Wikindie.
+- A user disabled at the provider keeps access until their Wikindie session expires, so keep `WIKINDIE_OIDC_SESSION_TTL` short.
+- Logout revokes every session of that user on the server, then redirects to the provider's `end_session_endpoint` when it has one.
+- Pending sign-in codes and rate limits live in memory, so run a single instance.
+- The server refuses to start with a partial or inconsistent OIDC configuration and logs the final role mapping at startup.
 
 ## Data model
 
