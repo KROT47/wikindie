@@ -189,6 +189,31 @@ export async function completeLogin(req: Request, login: LoginState): Promise<Co
 
 export class OidcDenied extends Error {}
 
+// Kept in memory only: after a restart logout still works, just without id_token_hint.
+const idTokenHints = new Map<string, string>()
+
+export function rememberIdToken(userId: string, idToken?: string) {
+  if (idToken) idTokenHints.set(userId, idToken)
+}
+
+/** RP-initiated logout URL at the provider, or null when it has no end_session_endpoint. */
+export async function buildLogoutUrl(userId: string) {
+  const config = requireOidcConfig()
+  const hint = idTokenHints.get(userId)
+  idTokenHints.delete(userId)
+  try {
+    const conf = await getConfiguration()
+    if (!conf.serverMetadata().end_session_endpoint) return null
+    return client.buildEndSessionUrl(conf, {
+      post_logout_redirect_uri: config.postLogoutRedirectUri,
+      ...(hint ? { id_token_hint: hint } : {}),
+    }).href
+  } catch (error) {
+    console.warn('OIDC logout URL failed:', error instanceof Error ? error.message : error)
+    return null
+  }
+}
+
 interface PendingExchange {
   user: SessionUser
   idToken?: string

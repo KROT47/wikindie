@@ -14,6 +14,7 @@ export interface OidcConfig {
   roleValues: Record<Role, string[]>
   defaultRole: OidcDefaultRole
   buttonLabel: string
+  postLogoutRedirectUri: string
 }
 
 function env(name: string) {
@@ -106,6 +107,7 @@ export function parseOidcConfig(): OidcConfig | null {
     roleValues,
     defaultRole,
     buttonLabel: env('WIKINDIE_OIDC_BUTTON_LABEL') || 'Sign in with SSO',
+    postLogoutRedirectUri: env('WIKINDIE_OIDC_POST_LOGOUT_URI') || `${new URL(redirectUri).origin}/login`,
   }
 }
 

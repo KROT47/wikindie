@@ -27,7 +27,7 @@ export async function authenticateToken(token: string): Promise<SessionUser> {
   if (token.split('.').length === 3) {
     const session = verifySession(token)
     const user = await findUserById(session.id)
-    if (!user) throw new Error('Invalid session user')
+    if (!user || (user.sessionVersion ?? 0) !== session.sessionVersion) throw new Error('Invalid session user')
     return { id: user.id, username: user.username, role: user.role }
   }
 
@@ -40,7 +40,7 @@ export async function authenticateSessionToken(token: string): Promise<SessionUs
 
   const session = verifySession(token)
   const user = await findUserById(session.id)
-  if (!user) throw new Error('Invalid session user')
+  if (!user || (user.sessionVersion ?? 0) !== session.sessionVersion) throw new Error('Invalid session user')
   return { id: user.id, username: user.username, role: user.role }
 }
 

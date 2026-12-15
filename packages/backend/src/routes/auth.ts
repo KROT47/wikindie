@@ -1,10 +1,12 @@
 import { Router } from 'express'
 import type { NextFunction, Request, Response } from 'express'
 import { deleteApiKey, generateApiKey, listApiKeys, revokeApiKey } from '../lib/apikeys.js'
-import { passwordLoginMode } from '../lib/config.js'
+import { oidcConfig, passwordLoginMode } from '../lib/config.js'
 import { AppError } from '../lib/errors.js'
 import { capRole, isRole, signSession } from '../lib/jwt.js'
-import { changeUserPassword, isLocalUser, findUserById, findUserByUsername, verifyPassword } from '../lib/users.js'
+import { buildLogoutUrl } from '../lib/oidc.js'
+import { localSessionTtlSeconds } from '../lib/session-config.js'
+import { bumpSessionVersion, changeUserPassword, isLocalUser, findUserById, findUserByUsername, verifyPassword } from '../lib/users.js'
 import { requireAuth, requireSessionAuth } from '../middleware/auth.js'
 
 export const authRouter = Router()
@@ -92,7 +94,16 @@ authRouter.post('/login', loginRateLimit, async (req, res) => {
 
   const session = { id: user.id, username: user.username, role: user.role }
   clearLoginRateLimit(req)
-  res.json({ token: signSession(session), user: session })
+  res.json({ token: signSession(session, { ttlSeconds: localSessionTtlSeconds, sessionVersion: user.sessionVersion }), user: session })
+})
+
+authRouter.post('/logout', requireSessionAuth, async (req, res) => {
+  const sessionUser = assertUser(req)
+  const user = await findUserById(sessionUser.id)
+  // Bumping the version invalidates every session token issued so far for this user, on all devices.
+  await bumpSessionVersion(sessionUser.id)
+  const endSessionUrl = user && !isLocalUser(user) && oidcConfig ? await buildLogoutUrl(user.id) : null
+  res.json({ ok: true, endSessionUrl })
 })
 
 authRouter.get('/me', requireAuth, (req, res) => {

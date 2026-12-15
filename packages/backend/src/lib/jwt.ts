@@ -34,18 +34,24 @@ export function capRole(role: Role, maxRole: Role) {
   return roleExceeds(role, maxRole) ? maxRole : role
 }
 
-export function signSession(user: SessionUser) {
-  return jwt.sign(user, sessionSecret(), { expiresIn: '7d' })
+export interface SessionOptions {
+  ttlSeconds: number
+  /** Matches the user's sessionVersion in users.json; bumping it there revokes the token. */
+  sessionVersion?: number
 }
 
-export function verifySession(token: string): SessionUser {
+export function signSession(user: SessionUser, options: SessionOptions) {
+  return jwt.sign({ ...user, sv: options.sessionVersion ?? 0 }, sessionSecret(), { expiresIn: options.ttlSeconds })
+}
+
+export function verifySession(token: string): SessionUser & { sessionVersion: number } {
   const payload = jwt.verify(token, sessionSecret())
   if (!payload || typeof payload !== 'object') throw new Error('Invalid session payload')
 
-  const { id, username, role } = payload as Record<string, unknown>
+  const { id, username, role, sv } = payload as Record<string, unknown>
   if (typeof id !== 'string' || typeof username !== 'string' || !isRole(role)) {
     throw new Error('Invalid session payload')
   }
 
-  return { id, username, role }
+  return { id, username, role, sessionVersion: typeof sv === 'number' ? sv : 0 }
 }

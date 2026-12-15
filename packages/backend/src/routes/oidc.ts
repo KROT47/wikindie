@@ -1,19 +1,21 @@
 import { Router } from 'express'
 import { AppError } from '../lib/errors.js'
 import { signSession } from '../lib/jwt.js'
+import { oidcSessionTtlSeconds } from '../lib/session-config.js'
 import {
   buildLoginRedirect,
   completeLogin,
   consumeExchangeCode,
   createExchangeCode,
   OidcDenied,
+  rememberIdToken,
   requireOidcConfig,
   sanitizeReturnTo,
   takeLoginState,
   type OidcErrorCode,
 } from '../lib/oidc.js'
 import { ipRateLimit } from '../lib/ratelimit.js'
-import { upsertOidcUser } from '../lib/users.js'
+import { findUserById, upsertOidcUser } from '../lib/users.js'
 
 export const oidcRouter = Router()
 
@@ -51,9 +53,15 @@ oidcRouter.get('/callback', limit, async (req, res) => {
   }
 })
 
-oidcRouter.post('/exchange', limit, (req, res) => {
+oidcRouter.post('/exchange', limit, async (req, res) => {
   requireOidcConfig()
   const entry = consumeExchangeCode((req.body as { code?: unknown } | undefined)?.code)
   if (!entry) throw new AppError(400, 'Invalid or expired sign-in code')
-  res.json({ token: signSession(entry.user), user: entry.user })
+  const stored = await findUserById(entry.user.id)
+  if (!stored) throw new AppError(400, 'Invalid or expired sign-in code')
+  rememberIdToken(stored.id, entry.idToken)
+  res.json({
+    token: signSession(entry.user, { ttlSeconds: oidcSessionTtlSeconds, sessionVersion: stored.sessionVersion }),
+    user: entry.user,
+  })
 })

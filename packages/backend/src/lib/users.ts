@@ -16,6 +16,8 @@ export interface StoredUser {
   auth?: 'local' | 'oidc'
   oidc?: OidcIdentity
   role: Role
+  /** Bumped on logout to revoke every session JWT issued before. Missing means 0. */
+  sessionVersion?: number
   createdAt: string
   updatedAt: string
 }
@@ -30,7 +32,7 @@ export function isLocalUser(user: StoredUser) {
   return user.auth !== 'oidc'
 }
 
-export type PublicUser = Omit<StoredUser, 'passwordHash' | 'auth'> & { auth: 'local' | 'oidc' }
+export type PublicUser = Omit<StoredUser, 'passwordHash' | 'auth' | 'sessionVersion'> & { auth: 'local' | 'oidc' }
 
 interface UsersFile {
   version: 1
@@ -45,7 +47,7 @@ function usersPath() {
 }
 
 function publicUser(user: StoredUser): PublicUser {
-  const { passwordHash: _passwordHash, auth, ...safeUser } = user
+  const { passwordHash: _passwordHash, sessionVersion: _sessionVersion, auth, ...safeUser } = user
   return { ...safeUser, auth: auth ?? 'local' }
 }
 
@@ -222,6 +224,16 @@ export async function upsertOidcUser(profile: OidcProfile) {
     }
     await saveUsersStore({ ...store, users: [...store.users, user] })
     return user
+  })
+}
+
+export async function bumpSessionVersion(id: string) {
+  return withUsersWriteLock(async () => {
+    const store = await loadUsersStore()
+    const user = store.users.find((item) => item.id === id)
+    if (!user) throw notFound('User not found')
+    const updated = { ...user, sessionVersion: (user.sessionVersion ?? 0) + 1 }
+    await saveUsersStore({ ...store, users: store.users.map((item) => (item.id === id ? updated : item)) })
   })
 }
 
