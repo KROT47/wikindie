@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useTheme } from '../../hooks/useTheme'
 import { roleBadgeClass } from '../../lib/badges'
+import { api } from '../../lib/api'
 import { useAuthStore, useRuntimeConfigStore } from '../../lib/store'
 
 export function AccountMenu({ direction = 'down' }: { direction?: 'up' | 'down' }) {
@@ -46,8 +47,19 @@ export function AccountMenu({ direction = 'down' }: { direction?: 'up' | 'down' 
   const { theme, toggle: toggleTheme } = useTheme()
   const ThemeIcon = theme === 'dark' ? Sun : Moon
 
-  const signOut = () => {
+  const signOut = async () => {
+    // Revoke the session on the server first: the token is needed for that call and is cleared right after.
+    let endSessionUrl: string | null = null
+    try {
+      endSessionUrl = (await api.logout()).endSessionUrl
+    } catch {
+      // Already expired or the server is unreachable; still sign out locally.
+    }
     logout()
+    if (endSessionUrl) {
+      window.location.assign(endSessionUrl)
+      return
+    }
     navigate('/login')
   }
 
@@ -106,7 +118,7 @@ export function AccountMenu({ direction = 'down' }: { direction?: 'up' | 'down' 
             <ThemeIcon size={15} /> {theme === 'dark' ? 'Light mode' : 'Dark mode'}
           </button>
           <div className="my-1 border-t border-border" />
-          <button className="flex w-full items-center gap-2 rounded px-3 py-2 text-left text-sm text-danger hover:bg-danger/10" onClick={signOut}>
+          <button className="flex w-full items-center gap-2 rounded px-3 py-2 text-left text-sm text-danger hover:bg-danger/10" onClick={() => void signOut()}>
             <LogOut size={15} /> Logout
           </button>
         </div>

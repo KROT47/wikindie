@@ -247,6 +247,13 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ username, password }),
     }),
+  oidcExchange: (code: string) =>
+    request<{ token: string; user: { id: string; username: string; role: Role } }>('/api/auth/oidc/exchange', {
+      method: 'POST',
+      body: JSON.stringify({ code }),
+    }),
+  /** Revokes the server-side session; resolves with the provider logout URL for SSO users. */
+  logout: () => request<{ ok: true; endSessionUrl: string | null }>('/api/auth/logout', { method: 'POST' }),
   apiKeys: () => request<{ keys: ApiKeyRecord[] }>('/api/auth/apikeys'),
   generateApiKey: (label: string, role: Role) =>
     request<{ key: string; record: ApiKeyRecord }>('/api/auth/apikeys', {

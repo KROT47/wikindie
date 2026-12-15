@@ -4,6 +4,7 @@ import { AppLayout } from './components/layout/AppLayout'
 import { api } from './lib/api'
 import { pageUrl } from './lib/paths'
 import { useAuthStore, useRuntimeConfigStore } from './lib/store'
+import { LoginCallbackPage } from './pages/LoginCallbackPage'
 import { LoginPage } from './pages/LoginPage'
 import { NotFoundPage } from './pages/NotFoundPage'
 import { WelcomePage } from './pages/WelcomePage'
@@ -69,6 +70,7 @@ export default function App() {
   return (
     <Routes>
       <Route path="/login" element={<LoginPage />} />
+      <Route path="/login/callback" element={<LoginCallbackPage />} />
       <Route
         path="/"
         element={

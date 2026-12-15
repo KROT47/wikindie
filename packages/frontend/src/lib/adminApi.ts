@@ -5,6 +5,7 @@ export interface AdminUser {
   id: string
   username: string
   role: Role
+  auth?: 'local' | 'oidc'
   createdAt: string
   updatedAt: string
 }

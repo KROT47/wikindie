@@ -3,17 +3,22 @@ import type { TreeNode } from './api'
 import { defaultTaskFilters, type TaskFilterValues, type TaskPriorityFilter, type TaskStateFilter, type TaskTypeFilter } from './taskFilters'
 
 export type Role = 'admin' | 'editor' | 'readonly'
+export type AuthKind = 'local' | 'oidc'
 
 export interface RuntimeConfig {
   publicReadonly: boolean
   publicDefaultPage: string
+  oidcEnabled?: boolean
+  oidcButtonLabel?: string
+  passwordLogin?: 'on' | 'admin-only'
 }
 
 interface AuthState {
   token: string | null
   username: string | null
   role: Role | null
-  setSession: (token: string, username: string, role: Role) => void
+  authKind: AuthKind
+  setSession: (token: string, username: string, role: Role, authKind?: AuthKind) => void
   logout: () => void
 }
 
@@ -42,6 +47,7 @@ interface TaskFiltersState extends TaskFilterValues {
 const tokenKey = 'wikindie:token'
 const userKey = 'wikindie:username'
 const roleKey = 'wikindie:role'
+const authKindKey = 'wikindie:auth'
 
 export function canWrite(role: Role | null) {
   return role === 'admin' || role === 'editor'
@@ -55,17 +61,20 @@ export const useAuthStore = create<AuthState>((set) => ({
   token: localStorage.getItem(tokenKey),
   username: localStorage.getItem(userKey),
   role: localStorage.getItem(roleKey) as Role | null,
-  setSession: (token, username, role) => {
+  authKind: localStorage.getItem(authKindKey) === 'oidc' ? 'oidc' : 'local',
+  setSession: (token, username, role, authKind = 'local') => {
+    localStorage.setItem(authKindKey, authKind)
     localStorage.setItem(tokenKey, token)
     localStorage.setItem(userKey, username)
     localStorage.setItem(roleKey, role)
-    set({ token, username, role })
+    set({ token, username, role, authKind })
   },
   logout: () => {
     localStorage.removeItem(tokenKey)
     localStorage.removeItem(userKey)
     localStorage.removeItem(roleKey)
-    set({ token: null, username: null, role: null })
+    localStorage.removeItem(authKindKey)
+    set({ token: null, username: null, role: null, authKind: 'local' })
   },
 }))
 

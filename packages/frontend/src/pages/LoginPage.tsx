@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Navigate, useLocation } from 'react-router-dom'
+import { Navigate, useLocation, useSearchParams } from 'react-router-dom'
 import logoUrl from '../assets/wikindie_logo.png'
 import { Button } from '../components/ui/Button'
 import { Input } from '../components/ui/Input'
@@ -16,10 +16,24 @@ const features = [
   { icon: '💾', label: 'No database', desc: 'One folder, no lock-in, no SaaS. Just files.' },
 ]
 
+const oidcErrors: Record<string, string> = {
+  no_role: 'Your account has no role in this workspace. Ask an administrator to grant access at your identity provider.',
+  provider_error: 'The identity provider declined the sign-in.',
+  invalid_state: 'The sign-in session expired or was invalid. Please try again.',
+  login_failed: 'Single sign-on failed. Please try again.',
+  unavailable: 'The identity provider is not reachable right now.',
+}
+
 export function LoginPage() {
   const token = useAuthStore((state) => state.token)
   const setSession = useAuthStore((state) => state.setSession)
-  const publicReadonly = useRuntimeConfigStore((state) => state.config?.publicReadonly)
+  const config = useRuntimeConfigStore((state) => state.config)
+  const publicReadonly = config?.publicReadonly
+  const oidcEnabled = config?.oidcEnabled === true
+  const passwordOnly = config?.passwordLogin === 'admin-only'
+  const [searchParams] = useSearchParams()
+  const oidcError = searchParams.get('oidcError')
+  const [showPasswordForm, setShowPasswordForm] = useState(!oidcEnabled || !passwordOnly)
   const location = useLocation()
   const [username, setUsername] = useState(import.meta.env.DEV ? 'dev' : '')
   const [password, setPassword] = useState(import.meta.env.DEV ? 'dev' : '')
@@ -29,6 +43,10 @@ export function LoginPage() {
       ? (location.state as { from?: unknown }).from
       : undefined,
   )
+
+  const startSso = () => {
+    window.location.assign(`/api/auth/oidc/login?returnTo=${encodeURIComponent(destination)}`)
+  }
 
   if (token) return <Navigate to={destination} replace />
 
@@ -61,17 +79,31 @@ export function LoginPage() {
           </p>
         </header>
 
-        <form
-          onSubmit={submit}
-          className="w-full max-w-md rounded-md border border-border bg-surface p-5 shadow-lg shadow-shadow sm:p-6"
-        >
+        <div className="w-full max-w-md rounded-md border border-border bg-surface p-5 shadow-lg shadow-shadow sm:p-6">
           <div className="mb-5 text-center">
             <h2 className="text-xl font-bold text-text-heading">Sign in</h2>
             <p className="mt-1 text-sm text-text-muted">
               {publicReadonly ? 'Public visitors can browse in read-only mode. Sign in to edit.' : 'Enter your workspace credentials.'}
             </p>
           </div>
-          <div className="space-y-3">
+          {oidcError && (
+            <p className="mb-3 rounded-md border border-danger/40 bg-danger/10 px-3 py-2 text-sm text-danger">
+              {oidcErrors[oidcError] ?? 'Sign-in failed.'}
+            </p>
+          )}
+          {oidcEnabled && (
+            <Button variant="primary" className="w-full justify-center" type="button" onClick={startSso}>
+              {config?.oidcButtonLabel || 'Sign in with SSO'}
+            </Button>
+          )}
+          {oidcEnabled && !showPasswordForm && (
+            <button type="button" className="mt-4 w-full text-center text-sm text-text-muted hover:text-text" onClick={() => setShowPasswordForm(true)}>
+              Local administrator sign-in
+            </button>
+          )}
+          {oidcEnabled && showPasswordForm && <div className="my-4 border-t border-border" />}
+          {showPasswordForm && (
+          <form onSubmit={submit} className="space-y-3">
             <Input
               value={username}
               onChange={(e) => setUsername(e.target.value)}
@@ -87,11 +119,12 @@ export function LoginPage() {
               className="w-full"
             />
             {error && <p className="text-sm text-danger">{error}</p>}
-            <Button variant="primary" className="w-full justify-center" type="submit">
+            <Button variant={oidcEnabled ? 'default' : 'primary'} className="w-full justify-center" type="submit">
               Sign in
             </Button>
-          </div>
-        </form>
+          </form>
+          )}
+        </div>
 
         <ul className="grid w-full max-w-4xl gap-3 sm:grid-cols-2 lg:grid-cols-4">
           {features.map((feature) => (

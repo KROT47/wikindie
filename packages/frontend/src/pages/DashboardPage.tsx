@@ -132,6 +132,8 @@ function ChangePasswordForm() {
 
 export function DashboardPage() {
   const role = useAuthStore((state) => state.role)
+  const authKind = useAuthStore((state) => state.authKind)
+  const isSso = authKind === 'oidc'
   const isAdmin = role === 'admin'
   const defaultTab: DashboardTab = isAdmin ? 'users' : 'ai'
 
@@ -164,9 +166,9 @@ export function DashboardPage() {
     if (isAdmin) items.push({ id: 'users', label: 'Users' })
     items.push({ id: 'keys', label: 'API Keys' })
     items.push({ id: 'ai', label: 'AI Connection' })
-    items.push({ id: 'password', label: 'Change Password' })
+    if (!isSso) items.push({ id: 'password', label: 'Change Password' })
     return items
-  }, [isAdmin])
+  }, [isAdmin, isSso])
 
   const setTab = (nextTab: DashboardTab) => {
     setSearchParams(nextTab === defaultTab ? {} : { tab: nextTab })
@@ -303,7 +305,7 @@ export function DashboardPage() {
 
       {tab === 'ai' ? (
         <McpConnectionPanel showHeader={false} />
-      ) : tab === 'password' ? (
+      ) : tab === 'password' && !isSso ? (
         <ChangePasswordForm />
       ) : tab === 'users' ? (
         <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_320px]">
@@ -323,12 +325,16 @@ export function DashboardPage() {
                       <tr key={user.id} className="border-b border-border/70 last:border-0">
                         <td className="px-4 py-3">
                           <div className="font-medium text-text">{user.username}</div>
-                          <div className="text-xs text-text-muted">{user.id}</div>
+                          <div className="text-xs text-text-muted">{user.auth === 'oidc' ? 'SSO · ' : ''}{user.id}</div>
                         </td>
                         <td className="px-4 py-3">
                           <div className="flex items-center gap-2">
                             <span className={`rounded-full border px-2 py-0.5 text-xs capitalize ${roleBadgeClass(user.role)}`}>{user.role}</span>
-                            <RoleSelect value={user.role} onChange={(nextRole) => void updateRole(user, nextRole)} options={allRoles} />
+                            {user.auth === 'oidc' ? (
+                              <span className="text-xs text-text-muted">from provider</span>
+                            ) : (
+                              <RoleSelect value={user.role} onChange={(nextRole) => void updateRole(user, nextRole)} options={allRoles} />
+                            )}
                           </div>
                         </td>
                         <td className="px-4 py-3 text-text-muted">{formatDate(user.createdAt)}</td>
