@@ -1,8 +1,10 @@
 import { useAuthStore, useRuntimeConfigStore } from './store'
 import type { Role, RuntimeConfig } from './store'
 import type { DbmlError, DbmlModel } from '../../../backend/src/lib/dbml'
+import type { DbmlLayout } from '../../../backend/src/lib/dbmlLayout'
 
 export type * from '../../../backend/src/lib/dbml'
+export type { DbmlLayout, EdgeLayout } from '../../../backend/src/lib/dbmlLayout'
 
 export interface MarkdownFile {
   content: string
@@ -29,6 +31,8 @@ export interface DbmlDocument {
   generated: boolean
   model: DbmlModel | null
   errors: DbmlError[]
+  layout: DbmlLayout
+  layoutError?: string
 }
 
 export interface PageSection {

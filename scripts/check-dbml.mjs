@@ -21,6 +21,9 @@ const dbml = await import('../packages/backend/src/lib/dbml.ts')
 const dbmlFiles = await import('../packages/backend/src/lib/dbmlFiles.ts')
 const pages = await import('../packages/backend/src/lib/files.ts')
 const tree = await import('../packages/backend/src/lib/tree.ts')
+const dbmlLayout = await import('../packages/backend/src/lib/dbmlLayout.ts')
+const geometry = await import('../packages/frontend/src/components/dbml/geometry.ts')
+const arrangement = await import('../packages/frontend/src/components/dbml/layout.ts')
 
 const fixture = await fs.readFile(path.join(root, 'scripts/fixtures/schema.dbml'), 'utf8')
 
@@ -197,6 +200,132 @@ describe('reading files', () => {
     await assert.rejects(pages.movePage('Docs/Ordered', 'Docs/schema.dbml/Ordered'), status(400))
     assert.deepEqual(await pages.readTaskOverview('Docs/schema.dbml'), { scope: 'page', boards: [], tasks: [] })
     assert.deepEqual((await fs.readdir(path.join(space, 'Docs'))).sort(), ['Ordered.md', '_Index.md', 'generated.dbml', 'schema.dbml', 'schema.dbml.layout.json'])
+  })
+})
+
+describe('large schemas', () => {
+  test('are parsed without blocking the server', async () => {
+    const fields = Array.from({ length: 12 }, (_, i) => `  field_${i} varchar [not null, note: 'n']\n`).join('')
+    const source = Array.from({ length: 400 }, (_, i) => `Table t${i} {\n  id int [pk]\n${fields}${i ? `  parent int [ref: > t${i - 1}.id]\n` : ''}}\n`).join('')
+    await put('Big/big.dbml', source)
+
+    let last = performance.now()
+    let longest = 0
+    const beat = setInterval(() => {
+      longest = Math.max(longest, performance.now() - last)
+      last = performance.now()
+    }, 5)
+    let document
+    try {
+      document = await dbmlFiles.readDbmlDocument('Big/big.dbml')
+      await new Promise((resolve) => setTimeout(resolve, 20))
+    } finally {
+      clearInterval(beat)
+    }
+
+    assert.equal(document.model.tables.length, 400)
+    assert.ok(longest < 150, `the event loop was blocked for ${Math.round(longest)} ms`)
+  })
+})
+
+describe('reading a layout file', () => {
+  const read = async (text) => {
+    await put('Layout/a.dbml', 'Table a { id int }\n')
+    if (text === null) await fs.rm(path.join(space, 'Layout/a.dbml.layout.json'), { force: true })
+    else await put('Layout/a.dbml.layout.json', text)
+    return dbmlFiles.readDbmlDocument('Layout/a.dbml')
+  }
+
+  test('keeps positions, colors and bends in the dddbml shape', async () => {
+    const edge = 'public.a::id|public.b::id'
+    const { layout, layoutError } = await read(JSON.stringify({
+      version: 1,
+      edgeRouting: 2,
+      tables: { 'public.a': { x: 10.6, y: -4, color: '#8b5cf6' }, broken: { x: 'left' } },
+      groups: { billing: { color: '#D0E8FF', collapsed: true } },
+      edges: { [edge]: { auto: true, waypoints: [{ x: 1, y: 2 }] } },
+      notes: { todo: { x: 40, y: 41 } },
+    }))
+    assert.equal(layoutError, undefined)
+    assert.deepEqual(layout.tables, { 'public.a': { x: 11, y: -4, color: '#8b5cf6' } })
+    assert.deepEqual(layout.groups, { billing: { color: '#D0E8FF', collapsed: true } })
+    assert.deepEqual(layout.edges[edge], { auto: true, waypoints: [{ x: 1, y: 2 }] })
+    assert.deepEqual(layout.notes, { todo: { x: 40, y: 41 } })
+  })
+
+  test('is empty without a file, and reports one it cannot use', async () => {
+    const missing = await read(null)
+    assert.deepEqual(missing.layout.tables, {})
+    assert.equal(missing.layoutError, undefined)
+    assert.match((await read('{ "tables": ')).layoutError, /not valid JSON/)
+    assert.match((await read('{\n<<<<<<< HEAD\n}\n=======\n{}\n>>>>>>> other\n')).layoutError, /merge conflict/)
+    assert.deepEqual((await read('[]')).layout.tables, {})
+    assert.match((await read('[]')).layoutError, /no layout object/)
+  })
+})
+
+describe('diagram layout', () => {
+  let model
+  before(async () => {
+    model = (await dbml.parseDbml(fixture)).model
+  })
+
+  const rects = (positions) => [
+    ...model.tables.map((table) => ({ name: table.name, group: table.group, ...positions.tables[table.name], ...geometry.tableSize(table) })),
+    ...model.notes.map((note) => ({ name: note.name, ...positions.notes[note.name], ...geometry.NOTE_SIZE })),
+  ]
+  const overlaps = (a, b) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
+  function assertClear(positions) {
+    const all = rects(positions)
+    for (const [index, a] of all.entries()) {
+      assert.ok(Number.isInteger(a.x) && Number.isInteger(a.y), `${a.name} has no position`)
+      for (const b of all.slice(index + 1)) assert.ok(!overlaps(a, b), `${a.name} overlaps ${b.name}`)
+    }
+    for (const group of model.groups) {
+      const frame = geometry.groupFrame(all.filter((rect) => rect.group === group.name))
+      for (const rect of all.filter((item) => item.group !== group.name)) assert.ok(!overlaps(rect, frame), `${rect.name} is inside ${group.name}`)
+    }
+  }
+
+  test('table sizes match dddbml, so a shared layout does not overlap', () => {
+    assert.deepEqual(geometry.tableSize(model.tables[0]), { width: 240, height: 120 })
+    assert.equal(geometry.rowCenter(0), 45)
+    assert.equal(geometry.rowCenter(2), 85)
+  })
+
+  test('an empty layout places everything without overlaps, referenced tables first', async () => {
+    const positions = await arrangement.arrange(model, {}, {})
+    assertClear(positions)
+    assert.ok(positions.tables['public.users'].x < positions.tables['billing.invoices'].x)
+    assert.ok(positions.tables['billing.invoices'].x < positions.tables['billing.lines'].x)
+    assert.deepEqual(await arrangement.arrange(model, {}, {}), positions)
+  })
+
+  test('saved tables never move, and new ones go to free space by their group', async () => {
+    const saved = { 'public.users': { x: 0, y: 0 }, 'billing.invoices': { x: 600, y: 0 }, 'public.gone': { x: 5, y: 5 } }
+    const positions = await arrangement.arrange(model, saved, { todo: { x: -400, y: -300 } })
+    assertClear(positions)
+    assert.deepEqual(positions.tables['public.users'], saved['public.users'])
+    assert.deepEqual(positions.tables['billing.invoices'], saved['billing.invoices'])
+    assert.deepEqual(positions.notes.todo, { x: -400, y: -300 })
+    assert.equal(positions.tables['public.gone'], undefined)
+    const near = (a, b) => Math.hypot(a.x - b.x, a.y - b.y)
+    assert.ok(near(positions.tables['billing.lines'], saved['billing.invoices']) <= 400)
+    assert.ok(near(positions.tables['public.Profile'], saved['public.users']) <= 400)
+  })
+
+  test('a table color comes from the layout, then headercolor, then the group', async () => {
+    const colors = await import('../packages/frontend/src/components/dbml/colors.ts')
+    const [users, , invoices] = model.tables
+    const layout = { tables: {}, groups: {} }
+    assert.equal(colors.tableColor(users, model, layout), '#3498DB')
+    assert.equal(colors.tableColor(users, model, { ...layout, tables: { 'public.users': { color: '#000000' } } }), '#000000')
+    assert.equal(colors.tableColor(invoices, model, layout), '#D0E8FF')
+    assert.equal(colors.tableColor(invoices, model, { ...layout, groups: { billing: { color: '#111111' } } }), '#111111')
+    assert.equal(colors.tableColor(model.tables[1], model, layout), undefined)
+    assert.equal(colors.safeColor('url(https://example.com/x.svg#a)'), undefined)
+    assert.equal(colors.textOn('#ffffff'), '#1a1c22')
+    assert.equal(colors.textOn('#1d4ed8'), '#ffffff')
   })
 })
 

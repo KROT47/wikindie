@@ -6,6 +6,7 @@ import { useMobileTaskPanel } from '../layout/AppLayout'
 import { Breadcrumbs } from '../layout/Breadcrumbs'
 import { ModeToggle } from '../ui/ModeToggle'
 import { Spinner } from '../ui/Spinner'
+import DbmlDiagram from './DbmlDiagram'
 
 export function DbmlPage({ path }: { path: string }) {
   const [doc, setDoc] = useState<DbmlDocument | null>(null)
@@ -63,7 +64,12 @@ export function DbmlPage({ path }: { path: string }) {
         ) : editing ? (
           <pre className="workspace-scroll h-full overflow-auto p-4 font-mono text-sm leading-5 text-text">{doc.source}</pre>
         ) : doc.model ? (
-          <div className="p-8 text-text-muted">{doc.model.tables.length} tables. The diagram is not drawn yet.</div>
+          <div className="flex h-full flex-col">
+            {doc.layoutError && <p className="border-b border-border bg-card px-4 py-2 text-sm text-warning">{doc.layoutError} Positions are not saved until it is fixed.</p>}
+            <div className="min-h-0 flex-1">
+              <DbmlDiagram model={doc.model} layout={doc.layout} />
+            </div>
+          </div>
         ) : (
           <ul className="space-y-1 p-8 text-sm text-danger">
             {doc.errors.map((item, index) => (

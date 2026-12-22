@@ -2,7 +2,9 @@
 
 import { createHash } from 'node:crypto'
 import fs from 'node:fs/promises'
+import { Worker } from 'node:worker_threads'
 import { parseDbml, type DbmlParseResult } from './dbml.js'
+import { readLayout, type DbmlLayout } from './dbmlLayout.js'
 import { AppError, notFound } from './errors.js'
 import { safePath } from './files.js'
 
@@ -13,6 +15,9 @@ export interface DbmlDocument extends DbmlParseResult {
   /** Hash of the source, sent back on save to detect changes made on disk. */
   version: string
   generated: boolean
+  layout: DbmlLayout
+  /** Why the layout file could not be used; positions are then not saved. */
+  layoutError?: string
 }
 
 /** The workspace-relative path of a schema, or an error if it may not be one. */
@@ -52,6 +57,34 @@ export async function readDbmlSource(input: string) {
 // Parsing is synchronous and repeats on every open, so keep the last result per file.
 const parsed = new Map<string, { stamp: string; result: DbmlParseResult }>()
 
+/** Above this size a parse takes long enough (about 150 ms) to stall other requests. */
+const WORKER_THRESHOLD = 100_000
+
+// Under tsx (dev and tests) this module is still TypeScript, and so are its neighbors.
+const extension = import.meta.url.endsWith('.ts') ? '.ts' : '.js'
+
+function parseInWorker(source: string): Promise<DbmlParseResult> {
+  return new Promise((resolve, reject) => {
+    const workerData = { source, parser: new URL(`./dbml${extension}`, import.meta.url).href }
+    const worker = new Worker(new URL(`./dbmlWorker${extension}`, import.meta.url), { workerData })
+    worker.once('message', resolve)
+    worker.once('error', reject)
+    // Settling twice is a no-op, so this only matters if the worker died silently.
+    worker.once('exit', (code) => reject(new Error(`DBML parser exited with code ${code}`)))
+  })
+}
+
+async function parseSource(source: string): Promise<DbmlParseResult> {
+  if (source.length < WORKER_THRESHOLD) return parseDbml(source)
+  try {
+    return await parseInWorker(source)
+  } catch (error) {
+    // A slow answer beats none, for example on a Node that cannot load the TypeScript worker.
+    console.warn('DBML worker failed, parsing on the main thread:', error)
+    return parseDbml(source)
+  }
+}
+
 export async function readDbmlDocument(input: string): Promise<DbmlDocument> {
   const relativePath = dbmlPath(input)
   const source = await readDbmlSource(relativePath)
@@ -59,8 +92,9 @@ export async function readDbmlDocument(input: string): Promise<DbmlDocument> {
   const stamp = `${stat.mtimeMs}:${stat.size}`
   let cached = parsed.get(relativePath)
   if (cached?.stamp !== stamp) {
-    cached = { stamp, result: await parseDbml(source) }
+    cached = { stamp, result: await parseSource(source) }
     parsed.set(relativePath, cached)
   }
-  return { source, version: sourceVersion(source), generated: hasGeneratedMarker(source), ...cached.result }
+  const { layout, error } = await readLayout(relativePath)
+  return { source, version: sourceVersion(source), generated: hasGeneratedMarker(source), ...cached.result, layout, ...(error ? { layoutError: error } : {}) }
 }

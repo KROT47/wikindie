@@ -1,3 +1,5 @@
+@layer theme, base, xyflow, components, utilities;
+
 @import "tailwindcss";
 
 @source "../../../node_modules/@blocknote/shadcn/dist/**/*.js";
@@ -537,4 +539,26 @@ body.wikindie-resizing * {
 
 .board-scroll::-webkit-scrollbar {
   display: none;
+}
+
+/* The schema diagram (React Flow) in the app colors. */
+.react-flow {
+  --xy-background-color: var(--color-content);
+  --xy-background-pattern-color: var(--color-border);
+  --xy-minimap-background-color: var(--color-panel);
+  --xy-minimap-mask-background-color: var(--color-overlay);
+  --xy-controls-button-background-color: var(--color-card);
+  --xy-controls-button-background-color-hover: var(--color-surface-hover);
+  --xy-controls-button-color: var(--color-text);
+  --xy-controls-button-border-color: var(--color-border);
+  --xy-attribution-background-color: transparent;
+}
+
+/* A hovered table's details must cover its neighbours. */
+.react-flow__node:hover {
+  z-index: 1000 !important;
+}
+
+.react-flow__node-group-frame:hover {
+  z-index: -1 !important;
 }
