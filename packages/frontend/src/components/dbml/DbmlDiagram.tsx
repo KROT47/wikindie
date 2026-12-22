@@ -5,6 +5,7 @@ import {
   ReactFlow,
   SelectionMode,
   useNodesState,
+  type EdgeMouseHandler,
   type EdgeTypes,
   type NodeMouseHandler,
   type NodeTypes,
@@ -13,21 +14,23 @@ import {
 } from '@xyflow/react'
 import '@xyflow/react/style.css'
 import { X } from 'lucide-react'
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import type { DbmlLayout, DbmlModel, PositionChange } from '../../lib/api'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react'
+import type { DbmlLayout, DbmlModel, EdgeRoute, PositionChange } from '../../lib/api'
 import { Spinner } from '../ui/Spinner'
+import { lineAt } from './bends'
 import { effectiveMode, isMainView, tablesMove, type Mode } from './canvas'
 import { CanvasToolbar } from './CanvasToolbar'
 import { groupColor, tableColor } from './colors'
+import { EdgeControls } from './EdgeControls'
 import { buildEdges } from './edges'
-import { groupFrame, NOTE_SIZE, tableSize, type Point } from './geometry'
+import { groupFrame, NOTE_SIZE, overlaps, tableSize, type Point } from './geometry'
 import GroupNode, { type GroupNodeType } from './GroupNode'
 import { applyChange, autoLayoutChange, changeFor, record, redo, undo, type History } from './history'
 import { arrange, type Placement } from './layout'
 import NoteNode, { type NoteNodeType } from './NoteNode'
 import { positionChange } from './positions'
 import RelationEdge, { type RelationEdgeType } from './RelationEdge'
-import { pickNode, selectionsOf, shownHighlight, type Picked } from './selection'
+import { pickNode, selectionsOf, shownHighlight, withRelations, type Picked } from './selection'
 import TableNode, { type TableNodeType } from './TableNode'
 import { useDarkTheme } from './useDarkTheme'
 import { useHints } from './useHints'
@@ -141,15 +144,24 @@ export default function DbmlDiagram({ model, layout, view, history, onHistory, o
   // A drag changes the nodes all the time, but not what is selected.
   const pickedKey = JSON.stringify([selectedIds, field])
   const selected = useMemo(() => selectionsOf({ nodes: selectedIds, field }), [pickedKey])
-  const select = (next: Picked) => {
+  /** The selected line, by the key of its relation, and where it was clicked. */
+  const [line, setLine] = useState<{ key: string; at: Point }>()
+  /** Lines are selected one at a time, and not together with tables. */
+  const select = (next: Picked, nextLine?: typeof line) => {
     setNodes((current) => current.map((node) => ({ ...node, selected: next.nodes.includes(node.id) })))
     setField(next.field)
+    setLine(nextLine)
   }
 
   // The pointer's own layer of highlighting, and the popover that follows it.
   const hints = useHints(model, view)
 
-  useEffect(() => select({ nodes: [] }), [view])
+  const [hoveredLine, setHoveredLine] = useState<string>()
+
+  useEffect(() => {
+    select({ nodes: [] })
+    setHoveredLine(undefined)
+  }, [view])
 
   // Full screen covers the app, and is left by the cross, the panel or Escape.
   const [fullScreen, setFullScreen] = useState(false)
@@ -164,7 +176,7 @@ export default function DbmlDiagram({ model, layout, view, history, onHistory, o
   const escape = useRef(() => {})
   escape.current = () => {
     hints.close()
-    if (selectedIds.length || field) select({ nodes: [] })
+    if (selectedIds.length || field || line) select({ nodes: [] })
     else if (fullScreen) toggleFullScreen()
   }
   useEffect(() => {
@@ -175,11 +187,23 @@ export default function DbmlDiagram({ model, layout, view, history, onHistory, o
     return () => window.removeEventListener('keydown', clear)
   }, [])
 
-  const shown = useMemo(() => shownHighlight(visible ?? model, selected, hints.hover, model), [visible, model, selected, hints.hover])
+  const shown = useMemo(() => {
+    const lines = [line?.key, hoveredLine].filter((key) => key !== undefined)
+    return withRelations(shownHighlight(visible ?? model, selected, hints.hover, model), visible ?? model, lines)
+  }, [visible, model, selected, hints.hover, line?.key, hoveredLine])
 
   // Current positions, so lines and group frames follow their tables.
   const positions = useMemo(() => new Map(nodes.flatMap((node) => (node.type === 'table' ? [[node.data.table.name, node.position] as const] : []))), [nodes])
-  const edges = useMemo(() => (placement && visible ? buildEdges(visible, placement.layout, positions, shown) : []), [placement, visible, positions, shown])
+  // How the selected line runs while it is being dragged; null is its automatic route.
+  const [bending, setBending] = useState<EdgeRoute | null>()
+  const edges = useMemo(() => {
+    if (!placement || !visible) return []
+    const key = line?.key
+    // The layout as it is now: the placement follows it a moment later, and the line would jump back.
+    const drawnLayout = key && bending !== undefined ? { ...layout, edges: { ...layout.edges, [key]: { ...bending, color: layout.edges[key]?.color } } } : layout
+    return buildEdges(visible, drawnLayout, positions, shown, key)
+  }, [placement, visible, layout, positions, shown, line?.key, bending])
+  const selectedLine = line && edges.find((edge) => edge.data?.key === line.key)?.data
   const groups = useMemo(() => (placement && visible ? buildGroups(visible, placement.layout, positions) : []), [placement, visible, positions])
 
   const drawn = useMemo(
@@ -257,6 +281,30 @@ export default function DbmlDiagram({ model, layout, view, history, onHistory, o
     commit(positionChange(current, new Set(moved.keys())))
   }
 
+  const bend = (key: string, route: EdgeRoute | null) => commit({ ...positionChange(nodes, new Set()), edges: { [key]: route } })
+
+  /** The line under the pointer. Many lines share a stretch, and the top one is not always the one meant. */
+  const lineUnder = (event: ReactMouseEvent, edge: RelationEdgeType) => {
+    const at = flow.current?.screenToFlowPosition({ x: event.clientX, y: event.clientY })
+    if (!at || !edge.data) return undefined
+    // Over a table only the selected line can be seen.
+    const covered = nodes.some((node) => node.type === 'table' && overlaps({ ...at, width: 0, height: 0 }, { ...node.position, ...tableSize(node.data.table) }))
+    const found = covered ? edge.data : lineAt(edges.flatMap((item) => item.data ?? []), at)
+    return found && { key: found.key, at }
+  }
+
+  const pointLine: EdgeMouseHandler<RelationEdgeType> = (event, edge) => {
+    if (!event.buttons) setHoveredLine(lineUnder(event, edge)?.key)
+  }
+
+  const clickLine: EdgeMouseHandler<RelationEdgeType> = (event, edge) => {
+    const under = lineUnder(event, edge)
+    if (!under) return
+    hints.close()
+    // Clicking the selection again clears it.
+    select({ nodes: [] }, line?.key === under.key ? undefined : under)
+  }
+
   const click: NodeMouseHandler<DiagramNode> = (event, node) => {
     if (node.type === 'group-frame') return select({ nodes: [] })
     const target = event.target as Element
@@ -264,7 +312,7 @@ export default function DbmlDiagram({ model, layout, view, history, onHistory, o
     // React Flow has already marked the node; this decides what stays selected.
     const picked = { nodes: selectedIds, field }
     // A table is selected by its header only.
-    if (node.type === 'table' && !row && !target.closest('[data-hint="table"]')) return select(picked)
+    if (node.type === 'table' && !row && !target.closest('[data-hint="table"]')) return select(picked, line)
     select(pickNode(picked, { id: node.id, field: row }, event.metaKey || event.ctrlKey))
   }
 
@@ -290,8 +338,13 @@ export default function DbmlDiagram({ model, layout, view, history, onHistory, o
         edgeTypes={edgeTypes}
         onNodesChange={onNodesChange}
         onNodeClick={click}
+        onEdgeClick={clickLine}
+        onEdgeMouseEnter={pointLine}
+        onEdgeMouseMove={pointLine}
+        onEdgeMouseLeave={() => setHoveredLine(undefined)}
         onPaneClick={() => {
           setField(undefined)
+          setLine(undefined)
           hints.close()
         }}
         onNodeMouseEnter={hints.point}
@@ -302,6 +355,7 @@ export default function DbmlDiagram({ model, layout, view, history, onHistory, o
         onMoveStart={hints.close}
         onSelectionStart={() => {
           setField(undefined)
+          setLine(undefined)
           hints.close()
         }}
         // A small wobble while clicking is a click, not a move.
@@ -335,6 +389,10 @@ export default function DbmlDiagram({ model, layout, view, history, onHistory, o
         <Background gap={24} />
         <MiniMap pannable zoomable nodeColor={(node) => (node.type === 'group-frame' ? 'transparent' : 'var(--color-text-muted)')} />
         <Controls showInteractive={false} />
+        {/* Lines are bent where tables are moved: every view shares the layout. */}
+        {line && selectedLine && tablesMove(active, main) && (
+          <EdgeControls key={line.key} line={selectedLine} at={line.at} onPreview={setBending} onChange={(route) => bend(line.key, route)} />
+        )}
       </ReactFlow>
       <CanvasToolbar
         mode={active}

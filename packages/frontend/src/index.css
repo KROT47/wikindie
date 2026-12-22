@@ -609,6 +609,14 @@ body.wikindie-resizing * {
   }
 }
 
+.dbml-canvas .react-flow__edge {
+  cursor: pointer;
+}
+
+.dbml-canvas.dbml-pan .react-flow__edge {
+  cursor: grab;
+}
+
 .react-flow__edge.dbml-dim {
   opacity: 0.12;
 }

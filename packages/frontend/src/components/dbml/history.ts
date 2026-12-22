@@ -27,7 +27,8 @@ export interface History {
 
 export const emptyHistory: History = { past: [], future: [] }
 
-function routeOf(edge: EdgeLayout | undefined): EdgeRoute | null {
+/** Everything that makes a line differ from its automatic route; null when nothing does. */
+export function routeOf(edge: EdgeLayout | undefined): EdgeRoute | null {
   if (!edge) return null
   const { color: _color, ...route } = edge
   return Object.keys(route).length ? route : null
