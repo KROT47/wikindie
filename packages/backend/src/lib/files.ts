@@ -132,6 +132,15 @@ export async function isHiddenPageDirectory(relativeDirPath: string) {
   }
 }
 
+/** `.dbml` files are schemas, not pages: the page `x.dbml` would be `x.dbml.md`. */
+export function isDbmlPagePath(pagePath: string) {
+  return /\.dbml(\/|$)/i.test(normalizePagePath(pagePath))
+}
+
+function assertPagePath(pagePath: string) {
+  if (isDbmlPagePath(pagePath)) throw new AppError(400, 'DBML files are not pages')
+}
+
 function withStablePageId(frontmatter: Record<string, unknown>, currentFrontmatter?: Record<string, unknown>) {
   const currentId = currentFrontmatter ? pageIdFromFrontmatter(currentFrontmatter) : undefined
   const requestedId = pageIdFromFrontmatter(frontmatter)
@@ -205,6 +214,7 @@ async function markdownFileSize(relativePath: string) {
 }
 
 export async function resolvePageStoragePath(pagePath: string, forWrite = false) {
+  assertPagePath(pagePath)
   const normalized = normalizePagePath(pagePath)
   const indexPath = pageToIndexPath(normalized)
   const leafPath = pageToLeafPath(normalized)
@@ -215,6 +225,7 @@ export async function resolvePageStoragePath(pagePath: string, forWrite = false)
 }
 
 async function ensurePageContainer(pagePath: string) {
+  assertPagePath(pagePath)
   const normalized = normalizePagePath(pagePath)
   if (!normalized) return
 
@@ -512,6 +523,7 @@ async function readChildBoardsWithTasks(pagePath: string): Promise<{ boards: Boa
 }
 
 export async function readTaskOverview(pagePath: string): Promise<TaskOverview> {
+  if (isDbmlPagePath(pagePath)) return { scope: 'page', boards: [], tasks: [] }
   const page = await readPage(pagePath)
   if (page.type === 'board') {
     const details = summarizeBoardWithTasks(page.path, page)
@@ -575,6 +587,7 @@ export async function writePageContent(pagePath: string, content: string) {
 }
 
 export async function createPage(pagePath: string, kanban = false, meta: CreatePageMeta = {}) {
+  assertPagePath(pagePath)
   const normalized = normalizePagePath(pagePath)
   const board = defaultKanbanBoard()
   const icon = normalizeIcon(meta.icon)
@@ -661,6 +674,8 @@ export async function movePage(fromPagePath: string, toPagePath: string) {
   const from = normalizePagePath(fromPagePath)
   const to = normalizePagePath(toPagePath)
   if (to.startsWith(`${from}/`)) throw new AppError(400, 'Cannot move page into its own child')
+  assertPagePath(from)
+  assertPagePath(to)
 
   await ensureMoveTargetParent(pageParent(to))
 

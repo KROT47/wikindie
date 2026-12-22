@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
+import { hasGeneratedMarker } from './dbmlFiles.js'
 import { SPACE_DIR, isHiddenPage, pageIdFromFrontmatter, readPageMarkdownByPath, safePath } from './files.js'
 
 export interface TreeNode {
@@ -8,7 +9,8 @@ export interface TreeNode {
   title: string
   path: string
   index?: boolean
-  type: 'page' | 'board'
+  type: 'page' | 'board' | 'dbml'
+  generated?: boolean
   icon?: string
   order?: number
   children?: TreeNode[]
@@ -38,6 +40,11 @@ function sortNodes(nodes: TreeNode[]) {
     const orderB = b.order ?? Number.POSITIVE_INFINITY
     return orderA - orderB || a.title.localeCompare(b.title)
   })
+}
+
+/** The page tree without schemas, for clients that can only read pages. */
+export function withoutDbml(nodes: TreeNode[]): TreeNode[] {
+  return nodes.filter((node) => node.type !== 'dbml').map((node) => (node.children ? { ...node, children: withoutDbml(node.children) } : node))
 }
 
 export async function buildTree(relativePath = ''): Promise<TreeNode[]> {
@@ -73,6 +80,12 @@ export async function buildTree(relativePath = ''): Promise<TreeNode[]> {
         const flattened = await buildTree(rel)
         nodes.push(...flattened)
       }
+      continue
+    }
+
+    if (entry.isFile() && entry.name.endsWith('.dbml')) {
+      const source = await fs.readFile(safePath(rel), 'utf8').catch(() => '')
+      nodes.push({ name: entry.name, title: entry.name, path: rel, index: false, type: 'dbml', generated: hasGeneratedMarker(source), children: [] })
       continue
     }
 

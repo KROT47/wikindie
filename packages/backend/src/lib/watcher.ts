@@ -19,8 +19,10 @@ export function startWatcher(wss: WebSocketServer) {
   const treeChanged = () => broadcast(wss, { type: 'tree:changed' })
   const fileChanged = (filePath: string) => {
     const rel = path.relative(SPACE_DIR, filePath).replaceAll(path.sep, '/')
-    if (rel.endsWith('.md')) broadcast(wss, { type: 'file:changed', path: rel })
-    treeChanged()
+    // Layout files are rewritten on every table drag and never change the tree.
+    const layout = rel.endsWith('.dbml.layout.json')
+    if (layout || rel.endsWith('.md') || rel.endsWith('.dbml')) broadcast(wss, { type: 'file:changed', path: rel })
+    if (!layout) treeChanged()
   }
 
   watcher.on('add', fileChanged).on('change', fileChanged).on('unlink', fileChanged).on('addDir', treeChanged).on('unlinkDir', treeChanged)

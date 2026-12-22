@@ -1,5 +1,8 @@
 import { useAuthStore, useRuntimeConfigStore } from './store'
 import type { Role, RuntimeConfig } from './store'
+import type { DbmlError, DbmlModel } from '../../../backend/src/lib/dbml'
+
+export type * from '../../../backend/src/lib/dbml'
 
 export interface MarkdownFile {
   content: string
@@ -12,10 +15,20 @@ export interface TreeNode {
   title: string
   path: string
   index?: boolean
-  type: 'page' | 'board'
+  type: 'page' | 'board' | 'dbml'
+  /** A `.dbml` file marked `@generated`: it cannot be edited, moved or deleted. */
+  generated?: boolean
   icon?: string
   order?: number
   children?: TreeNode[]
+}
+
+export interface DbmlDocument {
+  source: string
+  version: string
+  generated: boolean
+  model: DbmlModel | null
+  errors: DbmlError[]
 }
 
 export interface PageSection {
@@ -265,6 +278,7 @@ export const api = {
   tree: () => request<{ tree: TreeNode[] }>('/api/tree'),
   users: () => request<{ users: { username: string }[] }>('/api/users'),
   page: (path: string) => request<PageBundle>(`/api/page/${encodePath(path)}`),
+  dbml: (path: string) => request<DbmlDocument>(`/api/dbml/${encodePath(path)}`),
   taskOverview: (path: string) => request<TaskOverview>(`/api/page/${encodePath(path)}/tasks`),
   writePage: (path: string, content: string, frontmatter: Record<string, unknown>) =>
     request<PageBundle>(`/api/page/${encodePath(path)}`, {

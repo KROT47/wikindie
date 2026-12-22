@@ -10,6 +10,8 @@ type FlatPage = { path: string; title: string; icon?: string; type: 'page' | 'bo
 
 function flattenTree(nodes: TreeNode[], out: FlatPage[] = []): FlatPage[] {
   for (const node of nodes) {
+    // The picker links pages; schema files are not offered.
+    if (node.type === 'dbml') continue
     out.push({ path: node.path, title: node.title, icon: node.icon, type: node.type })
     if (node.children?.length) flattenTree(node.children, out)
   }

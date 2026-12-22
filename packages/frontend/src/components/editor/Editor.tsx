@@ -1,15 +1,17 @@
-import { ArrowLeft, CheckCircle2, ChevronDown, ChevronRight, Eye, ListChecks, Pencil, Plus, Save, Settings } from 'lucide-react'
-import { Fragment, lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
+import { CheckCircle2, ChevronDown, ChevronRight, Eye, ListChecks, Pencil, Plus, Save, Settings } from 'lucide-react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useNavigationType } from 'react-router-dom'
 import { api, type PageBundle, type PageSection } from '../../lib/api'
 import { assignPageAnchors, decodeFragment, scrollAnchorIntoView } from '../../lib/anchors'
 import { isRestoringScroll, useScrollRestoration } from '../../hooks/useScrollRestoration'
 import { useMobileTaskPanel } from '../layout/AppLayout'
-import { breadcrumbsFromPath, canonicalPagePath, findTreeNode, goBack, pageNameFromPath, pageUrl } from '../../lib/paths'
+import { Breadcrumbs } from '../layout/Breadcrumbs'
+import { canonicalPagePath, findTreeNode, nodeIcon, pageNameFromPath, pageUrl } from '../../lib/paths'
 import { canDelete, canWrite, useAuthStore, useFilesStore } from '../../lib/store'
 import { ActionMenu, ActionMenuItem } from '../ui/ActionMenu'
 import { Button } from '../ui/Button'
 import { IconPicker } from '../ui/IconPicker'
+import { ModeToggle } from '../ui/ModeToggle'
 import { PageIcon } from '../ui/PageIcon'
 import { CopyAnchorButton } from './CopyAnchorButton'
 import { MarkdownPreview } from './MarkdownPreview'
@@ -68,7 +70,6 @@ export function Editor({
   onEditingChange?: (active: boolean) => void
   onPageChange: (page: PageBundle) => void
 }) {
-  const navigate = useNavigate()
   const location = useLocation()
   const navigationType = useNavigationType()
   const scrollRef = useRef<HTMLDivElement>(null)
@@ -108,14 +109,6 @@ export function Editor({
   )
 
   const childPages = useMemo(() => findTreeNode(tree, page.path)?.children ?? [], [page.path, tree])
-  const breadcrumbs = useMemo(
-    () => breadcrumbsFromPath(page.path).map((c) => ({
-      ...c,
-      label: findTreeNode(tree, c.path)?.title ?? c.label,
-    })),
-    [page.path, tree],
-  )
-  const showBreadcrumbs = breadcrumbs.length > 1
   const stats = useMemo(() => {
     const sectionContent = Object.values(sectionDrafts).map((section) => section.content)
     return textStats([editing ? content : savedContent, ...sectionContent].join('\n\n'))
@@ -352,29 +345,7 @@ export function Editor({
   return (
     <section className="flex h-full min-h-0 flex-col">
       <header className="flex min-h-14 shrink-0 items-center justify-between gap-3 border-b border-border bg-panel px-3 md:px-4">
-        <div className="flex min-w-0 items-center gap-2 overflow-hidden">
-          <button
-            className="grid size-8 shrink-0 place-items-center rounded-md text-text-muted transition hover:bg-accent/10 hover:text-text"
-            onClick={() => goBack(navigate)}
-            title="Go back"
-            aria-label="Go back"
-          >
-            <ArrowLeft size={16} />
-          </button>
-          <nav className="flex min-w-0 items-center gap-1 overflow-hidden text-sm text-text-muted" aria-label="Page breadcrumbs">
-            {(showBreadcrumbs ? breadcrumbs : [{ label: title, path: page.path }]).map((crumb, index) => (
-              <Fragment key={crumb.path}>
-                {showBreadcrumbs && breadcrumbs.length > 2 && index === breadcrumbs.length - 2 && <span className="shrink-0 rounded px-1 py-1 text-text-muted/70 sm:hidden">...</span>}
-                <span className={`flex min-w-0 items-center gap-1 ${showBreadcrumbs && breadcrumbs.length > 2 && index < breadcrumbs.length - 2 ? 'hidden sm:flex' : ''}`}>
-                  {index > 0 && <span className="text-text-muted/50">/</span>}
-                  <Link className="max-w-[110px] truncate rounded px-1.5 py-1 hover:bg-accent/10 hover:text-text sm:max-w-[130px] md:max-w-[180px]" to={pageUrl(crumb.path)}>
-                    {crumb.label}
-                  </Link>
-                </span>
-              </Fragment>
-            ))}
-          </nav>
-        </div>
+        <Breadcrumbs path={page.path} title={title} />
 
         <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
           <span className="hidden items-center gap-1.5 rounded-full border border-border bg-card px-2.5 py-1 text-xs text-text-muted sm:flex">
@@ -382,23 +353,7 @@ export function Editor({
             {statusLabel}
           </span>
           {mayWrite && (
-            <div className="hidden rounded-md border border-control-border bg-control p-0.5 text-sm sm:flex">
-              <button
-                className={`rounded-md px-3 py-1.5 transition ${editing ? 'bg-accent text-white shadow-sm shadow-accent/30' : 'text-text-muted hover:bg-control-hover hover:text-text'}`}
-                onClick={() => setEditing(true)}
-                type="button"
-              >
-                Edit
-              </button>
-              <button
-                className={`rounded-md px-3 py-1.5 transition ${!editing ? 'bg-accent text-white shadow-sm shadow-accent/30' : 'text-text-muted hover:bg-control-hover hover:text-text'}`}
-                onClick={() => void showPreview()}
-                disabled={status === 'saving'}
-                type="button"
-              >
-                Preview
-              </button>
-            </div>
+            <ModeToggle className="hidden sm:flex" editing={editing} onEdit={() => setEditing(true)} onPreview={() => void showPreview()} previewDisabled={status === 'saving'} />
           )}
           <button
             className="grid size-9 shrink-0 place-items-center rounded-md text-text-muted transition hover:bg-accent/10 hover:text-text xl:hidden"
@@ -523,7 +478,7 @@ export function Editor({
                       className="group rounded-md border border-border bg-card p-4 transition hover:border-accent hover:bg-accent/10"
                     >
                       <div className="mb-1 flex min-w-0 items-center gap-2">
-                        <PageIcon icon={child.icon} fallback={child.type === 'board' ? 'board' : 'page'} />
+                        <PageIcon icon={child.icon} fallback={nodeIcon(child.type)} />
                         <span className="min-w-0 truncate font-medium text-text group-hover:text-text">{child.title}</span>
                       </div>
                       <p className="truncate text-xs text-text-muted">{child.path}</p>

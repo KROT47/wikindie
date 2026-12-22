@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useMemo, useState } from 'react'
 import { useLocation } from 'react-router-dom'
 import { api } from '../../lib/api'
-import { pagePathFromLocation } from '../../lib/paths'
+import { isDbmlPath, pagePathFromLocation } from '../../lib/paths'
 import { useFilesStore } from '../../lib/store'
 import { connectWebSocket } from '../../lib/websocket'
 import { QuickFindModal } from './QuickFindModal'
@@ -26,7 +26,11 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
   const [quickFindOpen, setQuickFindOpen] = useState(false)
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => localStorage.getItem(sidebarCollapsedKey) === 'true')
   const [taskPanelCollapsed, setTaskPanelCollapsed] = useState(() => localStorage.getItem(taskPanelCollapsedKey) === 'true')
-  const pagePath = useMemo(() => pagePathFromLocation(location.pathname), [location.pathname])
+  const pagePath = useMemo(() => {
+    const path = pagePathFromLocation(location.pathname)
+    // Schema files have no tasks and nothing can be created under them.
+    return isDbmlPath(path) ? '' : path
+  }, [location.pathname])
 
   const toggleSidebarCollapsed = () => {
     setSidebarCollapsed((collapsed) => {

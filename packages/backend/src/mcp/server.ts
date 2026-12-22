@@ -50,7 +50,7 @@ import {
 } from '../lib/kanban.js'
 import type { SessionUser } from '../lib/jwt.js'
 import { assertPermission } from '../middleware/permissions.js'
-import { buildTree, type TreeNode } from '../lib/tree.js'
+import { buildTree, withoutDbml, type TreeNode } from '../lib/tree.js'
 import { readRecentPages } from '../routes/recents.js'
 import { readWorkspaceStats } from '../routes/stats.js'
 
@@ -312,7 +312,7 @@ export function createWikindieMcpServer(user: SessionUser) {
 
   server.registerTool('get_tree', { title: 'Get Tree', description: 'List the Wikindie page tree.', inputSchema: {} }, async () => {
     assertPermission(user, 'read')
-    return toolResult({ tree: await buildTree() })
+    return toolResult({ tree: withoutDbml(await buildTree()) })
   })
 
   server.registerTool(
@@ -696,7 +696,7 @@ export function createWikindieMcpServer(user: SessionUser) {
 
   server.registerResource('workspace-tree', 'wikindie://workspace/tree', { title: 'Workspace Tree', mimeType: 'application/json' }, async (uri) => {
     assertPermission(user, 'read')
-    return resourceText(uri.href, JSON.stringify({ tree: await buildTree() }, null, 2), 'application/json')
+    return resourceText(uri.href, JSON.stringify({ tree: withoutDbml(await buildTree()) }, null, 2), 'application/json')
   })
 
   server.registerResource('workspace-stats', 'wikindie://workspace/stats', { title: 'Workspace Stats', mimeType: 'application/json' }, async (uri) => {

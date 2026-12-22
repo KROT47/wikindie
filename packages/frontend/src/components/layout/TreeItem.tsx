@@ -4,7 +4,7 @@ import { NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { api, type TreeNode } from '../../lib/api'
 import { setDragPreview } from '../../lib/dragPreview'
 import { getPageDragPayload, hasPageDragPayload, setPageDragPayload, type PageDragPayload } from '../../lib/pageDrag'
-import { canonicalPagePath, pageUrl, pagePathFromLocation } from '../../lib/paths'
+import { canonicalPagePath, nodeIcon, pageUrl, pagePathFromLocation } from '../../lib/paths'
 import { canDelete, canWrite, useAuthStore } from '../../lib/store'
 import { ActionMenu, ActionMenuItem } from '../ui/ActionMenu'
 import { PageIcon } from '../ui/PageIcon'
@@ -87,6 +87,9 @@ export function TreeItem({
   const role = useAuthStore((state) => state.role)
   const mayWrite = canWrite(role)
   const mayDelete = canDelete(role)
+  // Schema files have no frontmatter, so they take no order and hold no pages.
+  const isSchema = node.type === 'dbml'
+  const mayChange = mayWrite && !isSchema
 
   const cancelRename = useCallback(() => {
     setRenameValue(node.title)
@@ -202,7 +205,7 @@ export function TreeItem({
     const newPath = joinPath(targetParent, basename(payload.path))
     if (newPath !== payload.path && siblings.some((item) => item.path === newPath)) return
 
-    const orderedPaths = siblings.map((item) => item.path).filter((path) => path !== payload.path && path !== newPath)
+    const orderedPaths = siblings.filter((item) => item.type !== 'dbml').map((item) => item.path).filter((path) => path !== payload.path && path !== newPath)
     const targetIndex = orderedPaths.indexOf(node.path)
     if (targetIndex < 0) return
     orderedPaths.splice(mode === 'before' ? targetIndex : targetIndex + 1, 0, newPath)
@@ -224,7 +227,7 @@ export function TreeItem({
   }
 
   const startPageDrag = (event: React.DragEvent) => {
-    if (!mayWrite) return
+    if (!mayChange || node.type === 'dbml') return
     event.stopPropagation()
     setPageDragPayload(event.dataTransfer, { path: node.path, type: node.type })
     setDragPreview(event.dataTransfer, 'Move page', node.title)
@@ -286,8 +289,10 @@ export function TreeItem({
       onDragOver={(event) => {
         if (!mayWrite) return
         if (!hasPageDragPayload(event.dataTransfer)) return
-        event.preventDefault()
+        // Stop here so the folder around a schema does not offer to take the drop.
         event.stopPropagation()
+        if (isSchema) return
+        event.preventDefault()
         event.dataTransfer.dropEffect = 'move'
         setDragMode(dropModeFromEvent(event))
       }}
@@ -332,7 +337,7 @@ export function TreeItem({
               }}
             >
               <div className="flex min-w-0 items-center gap-1.5 rounded-md bg-surface-hover px-1 py-1 text-sm text-text">
-                <PageIcon icon={node.icon} fallback={node.type === 'board' ? 'board' : 'page'} className="size-5 text-base" />
+                <PageIcon icon={node.icon} fallback={nodeIcon(node.type)} className="size-5 text-base" />
                 <input
                   autoFocus
                   className="w-full rounded border border-accent bg-input px-2 py-1 text-sm text-text outline-none"
@@ -350,20 +355,20 @@ export function TreeItem({
               to={pageUrl(node.path)}
               title={node.title}
             >
-              <PageIcon icon={node.icon} fallback={node.type === 'board' ? 'board' : 'page'} className="size-5 text-base" />
+              <PageIcon icon={node.icon} fallback={nodeIcon(node.type)} className="size-5 text-base" />
             </NavLink>
           </>
         ) : (
           <NavLink
             className={
-              `flex min-w-0 flex-1 items-center gap-1.5 rounded-md py-1 pl-1 pr-2 text-sm leading-tight ${mayWrite ? 'cursor-grab active:cursor-grabbing' : ''} ${collapsed ? 'lg:justify-center lg:px-0' : ''} ${
+              `flex min-w-0 flex-1 items-center gap-1.5 rounded-md py-1 pl-1 pr-2 text-sm leading-tight ${mayChange ? 'cursor-grab active:cursor-grabbing' : ''} ${collapsed ? 'lg:justify-center lg:px-0' : ''} ${
                 isActive ? 'text-text' : 'text-text-muted'
               }`
             }
             to={pageUrl(node.path)}
             title={node.title}
-            draggable={mayWrite}
-            onDragStart={mayWrite ? startPageDrag : undefined}
+            draggable={mayChange}
+            onDragStart={mayChange ? startPageDrag : undefined}
             onDragEnd={endPageDrag}
             onPointerDown={(event) => {
               if (event.button !== 0 || event.detail > 1) return
@@ -381,12 +386,12 @@ export function TreeItem({
               setOpen(next)
             }}
           >
-            <PageIcon icon={node.icon} fallback={node.type === 'board' ? 'board' : 'page'} className="size-5 text-base" />
+            <PageIcon icon={node.icon} fallback={nodeIcon(node.type)} className="size-5 text-base" />
             <span className={`min-w-0 truncate ${hasChildren ? 'select-none' : ''} ${collapsed ? 'lg:hidden' : ''}`}>{node.title}</span>
           </NavLink>
         )}
 
-        {(mayWrite || mayDelete) && (
+        {!isSchema && (mayWrite || mayDelete) && (
           <ActionMenu
             align="start"
             buttonClassName={`mr-0.5 grid size-7 place-items-center rounded-md text-text-muted opacity-100 hover:bg-accent/15 hover:text-text focus-visible:opacity-100 group-focus-within:opacity-100 lg:opacity-0 lg:group-hover:opacity-100 ${collapsed ? 'lg:hidden' : ''}`}

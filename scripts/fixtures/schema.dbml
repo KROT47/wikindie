@@ -1,0 +1,80 @@
+// Fixture for scripts/check-dbml.mjs and for looking at the diagram by hand.
+
+TablePartial timestamps {
+  created_at timestamp [not null, default: `now()`, note: 'Set by the database']
+}
+
+Enum billing.status {
+  active [note: 'Paid and running']
+  closed
+}
+
+Table users as U [headercolor: #3498DB, note: 'People who sign in'] {
+  id int [pk, increment]
+  email varchar(255) [unique, not null]
+  state billing.status [default: 'active']
+  ~timestamps
+}
+
+// FK written first on purpose: the generator emits `Profile.userId - User.id`.
+Table Profile {
+  userId int [pk]
+  bio text
+}
+
+Table billing.invoices {
+  tenant int
+  number int
+  owner int [ref: > U.id]
+
+  indexes {
+    (tenant, number) [pk]
+    owner [name: 'by_owner', unique, type: btree, note: 'One open invoice']
+  }
+
+  checks {
+    `number > 0` [name: 'positive_number']
+  }
+
+  Note: 'Invoices'
+}
+
+Table billing.lines {
+  id int [pk]
+  tenant int
+  number int
+  label varchar [note: 'Printed text, not a // comment']
+}
+
+Ref fk_lines: billing.lines.(tenant, number) > billing.invoices.(tenant, number) [delete: cascade]
+Ref: Profile.userId - U.id
+
+TableGroup billing [color: #D0E8FF, note: 'Money'] {
+  billing.invoices
+  billing.lines
+}
+
+Note todo {
+  'Add refunds'
+}
+
+DiagramView everything {
+  Tables { * }
+  Notes { * }
+}
+
+DiagramView money {
+  TableGroups {
+    billing
+  }
+}
+
+DiagramView people {
+  Tables {
+    users
+    Profile
+  }
+  Notes {
+    todo
+  }
+}

@@ -1,5 +1,14 @@
 import { encodePath, type TreeNode } from './api'
 
+export function isDbmlPath(path: string) {
+  return path.endsWith('.dbml')
+}
+
+/** The default icon of a tree node without its own. */
+export function nodeIcon(type: TreeNode['type']) {
+  return type === 'page' ? 'page' : type
+}
+
 export function pageUrl(path: string) {
   return `/page/${encodePath(path)}`
 }

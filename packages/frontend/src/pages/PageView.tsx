@@ -1,13 +1,16 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { Editor } from '../components/editor/Editor'
 import { KanbanBoard } from '../components/kanban/KanbanBoard'
 import { Spinner } from '../components/ui/Spinner'
 import { api, type PageBundle } from '../lib/api'
+import { isDbmlPath } from '../lib/paths'
 
 function paramToPath(value = '') {
   return value.split('/').filter(Boolean).map(decodeURIComponent).join('/')
 }
+
+const DbmlPage = lazy(() => import('../components/dbml/DbmlPage').then((module) => ({ default: module.DbmlPage })))
 
 const pageCache = new Map<string, PageBundle>()
 
@@ -22,6 +25,16 @@ function isCurrentPageEvent(currentPath: string, changedFilePath?: string) {
 export function PageView() {
   const params = useParams()
   const path = useMemo(() => paramToPath(params['*']), [params])
+
+  if (!isDbmlPath(path)) return <MarkdownPageView path={path} />
+  return (
+    <Suspense fallback={<div className="p-8"><Spinner /></div>}>
+      <DbmlPage key={path} path={path} />
+    </Suspense>
+  )
+}
+
+function MarkdownPageView({ path }: { path: string }) {
   const [page, setPage] = useState<PageBundle | null>(() => pageCache.get(path) ?? null)
   const [loadedPath, setLoadedPath] = useState(path)
   const [error, setError] = useState('')
