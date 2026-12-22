@@ -27,6 +27,139 @@ const defaultKanbanColumns = [
 
 export const defaultSpaceFiles: DefaultSpaceFile[] = [
   {
+    // Not a page, so no frontmatter.
+    relativePath: 'Workspace/Example Schema.dbml',
+    content: `// An example schema: the data of a small online game.
+// Preview draws it and Edit shows this text. Drag the tables to arrange them;
+// their positions are saved next to this file, in a .layout.json file.
+
+TablePartial timestamps {
+  created_at timestamp [not null, default: \`now()\`]
+  updated_at timestamp
+}
+
+Enum item_rarity {
+  common
+  rare
+  legendary [note: 'Never sold in the shop']
+}
+
+Enum order_status {
+  pending
+  paid [note: 'Items are delivered']
+  refunded
+}
+
+Table players [headercolor: #3498DB, note: 'One row per account'] {
+  id int [pk, increment]
+  email varchar(255) [unique, not null]
+  nickname varchar(32) [not null]
+  invited_by int [ref: > players.id, note: 'Referral']
+  ~timestamps
+}
+
+Table profiles {
+  player_id int [pk]
+  avatar_url varchar
+  bio text
+}
+
+Table characters {
+  id int [pk, increment]
+  player_id int [not null]
+  name varchar(32) [not null]
+  level int [not null, default: 1]
+
+  indexes {
+    (player_id, name) [unique, name: 'one_name_per_player']
+  }
+
+  checks {
+    \`level between 1 and 100\` [name: 'level_range']
+  }
+}
+
+Table items {
+  id int [pk, increment]
+  title varchar [not null]
+  rarity item_rarity [not null, default: 'common']
+  price decimal(10,2)
+}
+
+// A composite primary key: one row per character and item.
+Table inventory {
+  character_id int
+  item_id int
+  quantity int [not null, default: 1]
+
+  indexes {
+    (character_id, item_id) [pk]
+  }
+}
+
+Table orders [note: 'Shop purchases'] {
+  id int [pk, increment]
+  player_id int [not null]
+  status order_status [not null, default: 'pending']
+  ~timestamps
+}
+
+Table order_lines {
+  order_id int
+  item_id int
+  quantity int [not null]
+
+  indexes {
+    (order_id, item_id) [pk]
+  }
+}
+
+Ref: profiles.player_id - players.id [delete: cascade]
+Ref: characters.player_id > players.id [delete: cascade]
+Ref: inventory.character_id > characters.id [delete: cascade]
+Ref: inventory.item_id > items.id
+Ref: orders.player_id > players.id
+Ref: order_lines.order_id > orders.id [delete: cascade]
+Ref: order_lines.item_id > items.id
+
+TableGroup accounts [color: #D6EAF8, note: 'Who plays'] {
+  players
+  profiles
+}
+
+TableGroup game [color: #D5F5E3, note: 'What they own'] {
+  characters
+  inventory
+  items
+}
+
+TableGroup shop [color: #FDEBD0, note: 'What they buy'] {
+  orders
+  order_lines
+}
+
+Note hints {
+  'Click a table or a foreign key field to follow its relations.'
+}
+
+DiagramView play {
+  TableGroups {
+    accounts
+    game
+  }
+}
+
+DiagramView purchases {
+  Tables {
+    players
+    orders
+    order_lines
+    items
+  }
+}
+`,
+  },
+  {
     relativePath: 'Workspace/_Index.md',
     frontmatter: {
       title: 'Workspace',

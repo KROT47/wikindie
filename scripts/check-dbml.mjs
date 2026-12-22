@@ -3,7 +3,7 @@
 //   node scripts/check-dbml.mjs
 
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import fs from 'node:fs/promises'
 import net from 'node:net'
 import os from 'node:os'
@@ -217,6 +217,62 @@ describe('reading files', () => {
     await assert.rejects(pages.movePage('Docs/Ordered', 'Docs/schema.dbml/Ordered'), status(400))
     assert.deepEqual(await pages.readTaskOverview('Docs/schema.dbml'), { scope: 'page', boards: [], tasks: [] })
     assert.deepEqual((await fs.readdir(path.join(space, 'Docs'))).sort(), ['Ordered.md', '_Index.md', 'generated.dbml', 'schema.dbml', 'schema.dbml.layout.json'])
+  })
+})
+
+describe('starter workspace', () => {
+  test('ships an editable example schema that shows groups, views and relations', async () => {
+    const { defaultSpaceFiles } = await import('../packages/backend/src/lib/defaultSpace.ts')
+    const example = defaultSpaceFiles.find((file) => file.relativePath.endsWith('.dbml'))
+    assert.ok(example, 'no .dbml file in the starter workspace')
+    assert.equal(example.frontmatter, undefined)
+    assert.equal(dbmlFiles.hasGeneratedMarker(example.content), false)
+    const { model, errors } = await dbml.parseDbml(example.content)
+    assert.deepEqual(errors, [])
+    assert.ok(model.groups.length && model.views.length && model.notes.length && model.enums.length)
+    assert.ok(model.tables.length >= 5 && model.refs.length >= model.tables.length - 1)
+  })
+})
+
+describe('the example schema under npm run dev', () => {
+  const example = 'Workspace/Example Schema.dbml'
+
+  // Starts the workspace as the dev server does: from source, in a directory of its own.
+  async function start(files = {}, env = {}) {
+    const cwd = await fs.mkdtemp(path.join(space, '.dev-'))
+    for (const [name, content] of Object.entries(files)) await put(path.relative(space, path.join(cwd, 'space', name)), content)
+    const childEnv = { ...process.env, NODE_ENV: 'development', ...env }
+    if (!('SPACE_DIR' in env)) delete childEnv.SPACE_DIR
+    const module = new URL('../packages/backend/src/lib/files.ts', import.meta.url).href
+    const code = `const { ensureSpace } = await import(${JSON.stringify(module)}); await ensureSpace()`
+    const run = spawnSync(process.execPath, ['--import', import.meta.resolve('tsx'), '--input-type=module', '-e', code], { cwd, env: childEnv, encoding: 'utf8' })
+    assert.equal(run.status, 0, run.stderr)
+    const read = (name) => fs.readFile(path.join(cwd, env.SPACE_DIR ?? 'space', name), 'utf8').catch(() => undefined)
+    return { read }
+  }
+
+  test('is added to a workspace that already has pages, without seeding the rest', async () => {
+    const { read } = await start({ 'Mine.md': '# Mine\n' })
+    assert.match(await read(example), /TableGroup/)
+    assert.equal(await read('Workspace/_Index.md'), undefined)
+  })
+
+  test('is not overwritten once edited', async () => {
+    const { read } = await start({ [example]: 'Table mine { id int }\n' })
+    assert.equal(await read(example), 'Table mine { id int }\n')
+  })
+
+  test('comes with the whole starter workspace when there is nothing yet', async () => {
+    const { read } = await start()
+    assert.match(await read(example), /TableGroup/)
+    assert.match(await read('Workspace/_Index.md'), /Workspace/)
+  })
+
+  test('is left out of a chosen SPACE_DIR and of production', async () => {
+    const chosen = await start({ 'Mine.md': '# Mine\n' }, { SPACE_DIR: 'space' })
+    assert.equal(await chosen.read(example), undefined)
+    const production = await start({ 'Mine.md': '# Mine\n' }, { NODE_ENV: 'production' })
+    assert.equal(await production.read(example), undefined)
   })
 })
 

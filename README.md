@@ -140,7 +140,7 @@ Put a [DBML](https://dbml.dbdiagram.io/) file anywhere in the workspace and it a
 node scripts/check-dbml.mjs
 ```
 
-`scripts/fixtures/schema.dbml` is a sample to copy into a workspace.
+A new starter workspace includes `Workspace/Example Schema.dbml`. `npm run dev` also restores it when it is missing, unless `SPACE_DIR` is set.
 
 ## Links to headings and sections
 

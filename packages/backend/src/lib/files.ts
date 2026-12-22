@@ -4,7 +4,7 @@ import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import matter from 'gray-matter'
 import { AppError, notFound } from './errors.js'
-import { defaultAgentInstructions, defaultSpaceFiles } from './defaultSpace.js'
+import { defaultAgentInstructions, defaultSpaceFiles, type DefaultSpaceFile } from './defaultSpace.js'
 import { normalizeIcon } from './icons.js'
 import {
   defaultKanbanBoard,
@@ -287,6 +287,26 @@ export async function ensureSpace() {
     )
   }
 
+  await seedEmptySpace()
+  await keepDevelopmentExample()
+}
+
+async function writeIfMissing(file: DefaultSpaceFile) {
+  if (await exists(file.relativePath)) return
+  await writeMarkdownByPath(file.relativePath, file.content, file.frontmatter ?? {})
+}
+
+/**
+ * `npm run dev` always has the example schema to look at, restored if deleted.
+ * Built servers and a workspace chosen with SPACE_DIR are never added to.
+ */
+async function keepDevelopmentExample() {
+  const fromSource = import.meta.url.endsWith('.ts')
+  if (!fromSource || process.env.NODE_ENV === 'production' || process.env.SPACE_DIR) return
+  await Promise.all(defaultSpaceFiles.filter((file) => file.relativePath.endsWith('.dbml')).map(writeIfMissing))
+}
+
+async function seedEmptySpace() {
   const entries = await fs.readdir(SPACE_DIR)
   const meaningfulEntries = entries.filter(
     (entry) => !['.DS_Store', '.gitkeep', 'Thumbs.db', defaultAgentInstructions.relativePath].includes(entry),
@@ -298,12 +318,7 @@ export async function ensureSpace() {
     return
   }
 
-  await Promise.allSettled(
-    defaultSpaceFiles.map(async (file) => {
-      if (await exists(file.relativePath)) return
-      await writeMarkdownByPath(file.relativePath, file.content, file.frontmatter ?? {})
-    }),
-  )
+  await Promise.allSettled(defaultSpaceFiles.map(writeIfMissing))
 }
 
 export async function readMarkdown(relativePath: string): Promise<MarkdownFile> {
