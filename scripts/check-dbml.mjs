@@ -1137,6 +1137,12 @@ describe('note keywords', () => {
 })
 
 describe('hints', () => {
+  test('shrinks with the canvas, and does not grow past its own size', () => {
+    assert.equal(hints.hintScale(0.3), 0.3)
+    assert.equal(hints.hintScale(1), 1)
+    assert.equal(hints.hintScale(2), 1)
+  })
+
   const field = { name: 'state', type: 'billing.status', pk: false, fk: false, unique: false, notNull: true }
   const enums = [{ name: 'billing.status', note: 'Life cycle', values: [{ name: 'active', note: 'Paid' }, { name: 'closed' }] }]
 

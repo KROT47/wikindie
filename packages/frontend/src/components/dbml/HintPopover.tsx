@@ -52,12 +52,13 @@ function Section({ title, subject, text, items }: HintSection) {
 
 interface Props {
   target: HintTarget
+  scale: number
   onEnter: () => void
   onLeave: () => void
 }
 
-/** Lives outside the canvas, so it reads the same at any zoom. */
-export function HintPopover({ target, onEnter, onLeave }: Props) {
+/** Lives outside the canvas, so the canvas's zoom reaches it only as `scale`. */
+export function HintPopover({ target, scale, onEnter, onLeave }: Props) {
   const pointer = useRef<SVGSVGElement>(null)
   const body = useRef<HTMLDivElement>(null)
   const { refs, floatingStyles, isPositioned, context } = useFloating({
@@ -65,16 +66,17 @@ export function HintPopover({ target, onEnter, onLeave }: Props) {
     strategy: 'fixed',
     middleware: [
       // Room for the pointer between the table and the popover.
-      offset(9),
+      offset(9 * scale),
       flip({ padding: 8 }),
       shift({ padding: 8 }),
       size({
         padding: 8,
         apply({ availableHeight }) {
-          if (body.current) body.current.style.maxHeight = `${Math.max(availableHeight, 120)}px`
+          // Lengths inside the body are scaled, and the available height is not.
+          if (body.current) body.current.style.maxHeight = `${Math.max(availableHeight, 120) / scale}px`
         },
       }),
-      arrow({ element: pointer, padding: 8 }),
+      arrow({ element: pointer, padding: 8 * scale }),
     ],
     whileElementsMounted: autoUpdate,
   })
@@ -89,18 +91,20 @@ export function HintPopover({ target, onEnter, onLeave }: Props) {
         role="tooltip"
         className="z-50"
         // One shadow round the popover and its pointer, so that they read as one shape.
-        style={{ ...floatingStyles, visibility: isPositioned ? 'visible' : 'hidden', filter: 'drop-shadow(0 0 1px var(--color-shadow-heavy)) drop-shadow(0 8px 20px var(--color-shadow-heavy))' }}
+        style={{ ...floatingStyles, visibility: isPositioned ? 'visible' : 'hidden', filter: `drop-shadow(0 0 1px var(--color-shadow-heavy)) drop-shadow(0 ${8 * scale}px ${20 * scale}px var(--color-shadow-heavy))` }}
         // Mouse events, as the node's: pointer events would all come before them,
         // and the node's leave would start closing what was just reached.
         onMouseEnter={onEnter}
         onMouseLeave={onLeave}
       >
         {/* Points at the header or row that the popover is about. */}
-        <FloatingArrow ref={pointer} context={context} width={14} height={7} fill="var(--color-hint)" />
+        <FloatingArrow ref={pointer} context={context} width={14 * scale} height={7 * scale} fill="var(--color-hint)" />
         <div
           // Each hint starts scrolled to its top.
           key={target.key}
           ref={body}
+          // Not a transform: the popover is placed by its laid out size, which `zoom` changes too.
+          style={{ zoom: scale }}
           className="workspace-scroll w-80 max-w-[calc(100vw-1rem)] overflow-y-auto rounded-lg bg-hint text-xs leading-5 text-text"
         >
           <header className="px-3 py-2 text-sm">

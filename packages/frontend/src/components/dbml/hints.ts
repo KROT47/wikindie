@@ -112,6 +112,9 @@ export function tableHint(table: DbmlTable, refs: DbmlRef[] = []): Hint | null {
   return { title: shortName(table.name), ...(table.alias ? { alias: table.alias } : {}), sections }
 }
 
+/** A popover keeps its size next to the tables on a canvas zoomed out, and is not enlarged on one zoomed in. */
+export const hintScale = (zoom: number) => Math.min(zoom, 1)
+
 /**
  * Delays around a popover: it opens once the pointer rests on something, and
  * waits long enough after that for the pointer to travel onto it.

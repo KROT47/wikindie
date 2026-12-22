@@ -153,8 +153,10 @@ export default function DbmlDiagram({ model, layout, view, history, onHistory, o
     setLine(nextLine)
   }
 
+  const flow = useRef<ReactFlowInstance<DiagramNode, RelationEdgeType> | null>(null)
+
   // The pointer's own layer of highlighting, and the popover that follows it.
-  const hints = useHints(model, view)
+  const hints = useHints(model, view, () => flow.current?.getZoom() ?? 1)
 
   const [hoveredLine, setHoveredLine] = useState<string>()
 
@@ -236,7 +238,6 @@ export default function DbmlDiagram({ model, layout, view, history, onHistory, o
   const latest = useRef({ commit, layout })
   latest.current = { commit, layout }
 
-  const flow = useRef<ReactFlowInstance<DiagramNode, RelationEdgeType> | null>(null)
   // What was in the middle of the canvas stays in the middle when it changes size.
   useLayoutEffect(() => {
     const before = sizeBefore.current
