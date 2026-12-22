@@ -111,6 +111,8 @@ Open `http://localhost:5173`. The API runs on `http://localhost:3000` and Vite p
 
 A fenced code block with a language tag is colored in page previews, kanban comments and the editor, in both themes. The editor shows a language picker in the block's corner. Tags already in a file, short ones such as `js` included, are kept as they are; a tag Wikindie does not know, or none at all, leaves the text plain. DBML is supported, in code blocks and in the source view of `.dbml` files. Text over 50,000 characters is not colored.
 
+A new starter workspace includes `Workspace/Code Examples.md`, with blocks in common languages. `npm run dev` also restores it when it is missing, unless `SPACE_DIR` is set.
+
 ## Mermaid diagrams
 
 A fenced code block tagged `mermaid` stays in the Markdown file. Page preview, section preview, and kanban comment preview draw it in the browser. The editor shows the source. In the slash menu, choose **Mermaid diagram** to insert a block with that language.

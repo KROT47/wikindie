@@ -182,3 +182,17 @@ test('a typed fence turns the paragraph into code without replacing its text', (
   // An empty `content` would erase the text and leave the cursor outside the block.
   assert.deepEqual(block, { type: 'codeBlock', props: { language: 'typescript' } })
 })
+
+test('the example page shows main languages, each of them colored', async () => {
+  const { defaultSpaceFiles } = await import('../packages/backend/src/lib/defaultSpace.ts')
+  const page = defaultSpaceFiles.find((file) => file.relativePath === 'Workspace/Code Examples.md')
+  assert.ok(page, 'no code examples in the starter workspace')
+  const blocks = [...page.content.matchAll(/^(`{3,})(\S*)\n([\s\S]*?)\n\1$/gm)].map(([, , tag, code]) => ({ tag, code }))
+  const shown = new Set(blocks.map(({ tag }) => resolveLanguage(tag)?.id))
+  for (const id of ['typescript', 'javascript', 'tsx', 'html', 'css', 'python', 'go', 'rust', 'java', 'php', 'csharp', 'cpp', 'gdscript', 'sql', 'json', 'yaml', 'toml', 'dbml', 'bash', 'powershell', 'dockerfile', 'diff', 'markdown', 'mermaid']) assert.ok(shown.has(id), id)
+  for (const { tag, code } of blocks.filter(({ tag }) => resolveLanguage(tag))) {
+    const used = new Set((await colors(code, tag)).map(([, color]) => color))
+    assert.ok(used.size >= 3, `${tag} uses only ${[...used]}`)
+  }
+  assert.ok(blocks.some(({ tag }) => !tag) && blocks.some(({ tag }) => tag && !resolveLanguage(tag)), 'no plain or unknown block')
+})

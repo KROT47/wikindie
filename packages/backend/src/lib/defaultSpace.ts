@@ -1,3 +1,5 @@
+import { defaultCodeExamples } from './defaultCodeExamples.js'
+
 export interface DefaultSpaceFile {
   relativePath: string
   content: string
@@ -526,6 +528,7 @@ TableGroup tagging [color: #FDEBD0] {
 }
 `,
   },
+  defaultCodeExamples,
   {
     relativePath: 'Workspace/_Index.md',
     frontmatter: {
@@ -555,6 +558,7 @@ Welcome to the default Wikindie workspace. This starter wiki is filled with plac
 - [[Workspace/Departments]] - Team responsibilities and operating notes.
 - [[Workspace/Planning/Portfolio Board]] - Cross-project work board.
 - [[Workspace/Planning/Decision Log]] - Lightweight decision history.
+- [[Workspace/Code Examples]] - Code blocks in common languages.
 
 ## Workspace Rules
 

@@ -4,6 +4,7 @@ import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import matter from 'gray-matter'
 import { AppError, notFound } from './errors.js'
+import { defaultCodeExamples } from './defaultCodeExamples.js'
 import { defaultAgentInstructions, defaultSpaceFiles, type DefaultSpaceFile } from './defaultSpace.js'
 import { normalizeIcon } from './icons.js'
 import {
@@ -288,7 +289,7 @@ export async function ensureSpace() {
   }
 
   await seedEmptySpace()
-  await keepDevelopmentExample()
+  await keepDevelopmentExamples()
 }
 
 async function writeIfMissing(file: DefaultSpaceFile) {
@@ -297,13 +298,13 @@ async function writeIfMissing(file: DefaultSpaceFile) {
 }
 
 /**
- * `npm run dev` always has the example schema to look at, restored if deleted.
+ * `npm run dev` always has the example schemas and code to look at, restored if deleted.
  * Built servers and a workspace chosen with SPACE_DIR are never added to.
  */
-async function keepDevelopmentExample() {
+async function keepDevelopmentExamples() {
   const fromSource = import.meta.url.endsWith('.ts')
   if (!fromSource || process.env.NODE_ENV === 'production' || process.env.SPACE_DIR) return
-  await Promise.all(defaultSpaceFiles.filter((file) => file.relativePath.endsWith('.dbml')).map(writeIfMissing))
+  await Promise.all(defaultSpaceFiles.filter((file) => file === defaultCodeExamples || file.relativePath.endsWith('.dbml')).map(writeIfMissing))
 }
 
 async function seedEmptySpace() {
