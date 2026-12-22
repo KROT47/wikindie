@@ -3,13 +3,13 @@ import { useEffect, useMemo, useState } from 'react'
 import type { DbmlModel } from '../../lib/api'
 import type { GroupNodeType } from './GroupNode'
 import { HintPopover, type HintTarget } from './HintPopover'
-import { createHintTimer, fieldHint, tableHint } from './hints'
+import { createHintTimer, fieldHint, hintScale, tableHint } from './hints'
 import type { NoteNodeType } from './NoteNode'
 import type { Selection } from './selection'
 import type { TableNodeType } from './TableNode'
 
-/** What the pointer is over, for highlighting it, and the popover about it. */
-export function useHints(model: DbmlModel, view: string | null) {
+/** What the pointer is over, for highlighting it, and the popover about it. `getZoom` is the canvas's zoom now. */
+export function useHints(model: DbmlModel, view: string | null, getZoom: () => number) {
   const [hover, setHover] = useState<Selection | null>(null)
   const [hint, setHint] = useState<HintTarget | null>(null)
   const timer = useMemo(() => createHintTimer<HintTarget>(setHint), [])
@@ -50,6 +50,8 @@ export function useHints(model: DbmlModel, view: string | null) {
   const popover = hint && (
     <HintPopover
       target={hint}
+      // Zooming closes the popover, so this need not follow the zoom.
+      scale={hintScale(getZoom())}
       onEnter={() => {
         timer.enter()
         setHover(hint.hover)

@@ -46,7 +46,8 @@ When finishing a roadmap task (a `WK-*` card on the `Wikindie/Roadmap` board), d
 - The layout file decides which tables a group holds; `lib/dbmlGroups.ts` only fills in groups and tables it does not list, and takes nothing on a conflict. It runs on every read and never writes.
 - `lib/dbmlMerge.ts` is the rule for applying a change to a layout, run by the server and, for what is on screen, by the frontend. It is the only backend module the frontend imports at run time: keep it free of Node APIs and of imports.
 - `@keyword: value` tags in notes are read by the frontend; add a keyword to `NOTE_KEYWORDS` in `components/dbml/noteKeywords.ts`. The model carries notes as written.
-- Diagram logic lives in pure modules under `components/dbml/` (`layout`, `routing`, `selection`, `positions`, `views`, `draft`, `canvas`, `history`, `hints`, `noteKeywords`, `edges`, `geometry`) that `scripts/check-dbml.mjs` imports directly; put behavior there, not in the React components.
+- Diagram logic lives in pure modules under `components/dbml/` (`layout`, `routing`, `selection`, `positions`, `views`, `draft`, `canvas`, `history`, `bends`, `hints`, `noteKeywords`, `edges`, `geometry`) that `scripts/check-dbml.mjs` imports directly; put behavior there, not in the React components.
+- A line's `waypoints` are its vertical parts in order: each is reached along x, then along y. The last one's `y` is ignored in favor of the field row, and the sides come from the first and last `x`, so a bent line follows its tables. No `waypoints`, `dx` or sides means the automatic route.
 - React Flow's own space-bar panning and node raising are off (`panActivationKeyCode`, `elevateNodesOnSelect`): the first still drags tables, the second draws their lines over other tables.
 - The hint popover sets its anchor with `refs.setPositionReference`: `useFloating` keeps the first element passed in `elements.reference`.
 

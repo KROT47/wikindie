@@ -26,7 +26,8 @@ const { applyGroups } = await import('../packages/backend/src/lib/dbmlGroups.ts'
 const geometry = await import('../packages/frontend/src/components/dbml/geometry.ts')
 const arrangement = await import('../packages/frontend/src/components/dbml/layout.ts')
 const routing = await import('../packages/frontend/src/components/dbml/routing.ts')
-const { highlight, pickNode, selectionsOf, shownHighlight } = await import('../packages/frontend/src/components/dbml/selection.ts')
+const bends = await import('../packages/frontend/src/components/dbml/bends.ts')
+const { highlight, pickNode, selectionsOf, shownHighlight, withRelations } = await import('../packages/frontend/src/components/dbml/selection.ts')
 const { buildEdges } = await import('../packages/frontend/src/components/dbml/edges.ts')
 const history = await import('../packages/frontend/src/components/dbml/history.ts')
 const canvas = await import('../packages/frontend/src/components/dbml/canvas.ts')
@@ -403,6 +404,91 @@ describe('relation lines', () => {
     assert.match(routing.roundedPath(bent.points), /^M240,40 .*L400,260$/)
   })
 
+  const xy = (points) => points.map((point) => `${point.x},${point.y}`)
+  const source = end(0, 0, 40)
+  const target = end(400, 200, 260)
+  /** Drags the straight part `index` of the line, as saved so far, to a place across it. */
+  const drag = (index, to, saved, a = source, b = target) => {
+    const line = routing.route(a, b, saved)
+    return bends.startBend(line, index, [a.rect, b.rect])?.(to)
+  }
+
+  test('every straight part of a line has a handle in its middle, unless it is too short', () => {
+    const line = routing.route(source, target)
+    assert.deepEqual(bends.handles(line, 24), [
+      { index: 0, x: 280, y: 40, axis: 'y' },
+      { index: 1, x: 320, y: 150, axis: 'x' },
+      { index: 2, x: 360, y: 260, axis: 'y' },
+    ])
+    assert.deepEqual(bends.handles(line, 100).map((handle) => handle.index), [1])
+    // A line without corners is one part.
+    assert.deepEqual(bends.handles(routing.route(source, end(400, 0, 40)), 24), [{ index: 0, x: 320, y: 40, axis: 'y' }])
+  })
+
+  test('a dragged part moves across itself, and the line stays at right angles', () => {
+    const moved = drag(1, 270)
+    assert.deepEqual(moved, { waypoints: [{ x: 270, y: 260 }] })
+    assert.deepEqual(xy(routing.route(source, target, moved).points), ['240,40', '270,40', '270,260', '400,260'])
+  })
+
+  test('dragging a part held by a field adds a bend and leaves the end on its row', () => {
+    const first = routing.route(source, target, drag(0, -60))
+    assert.deepEqual(xy(first.points), ['240,40', '264,40', '264,-60', '320,-60', '320,260', '400,260'])
+    const last = routing.route(source, target, drag(2, 400))
+    assert.deepEqual(xy(last.points), ['240,40', '320,40', '320,400', '376,400', '376,260', '400,260'])
+    const flat = end(400, 0, 40)
+    const straight = routing.route(source, flat, drag(0, 200, undefined, source, flat))
+    assert.deepEqual(xy(straight.points), ['240,40', '264,40', '264,200', '376,200', '376,40', '400,40'])
+  })
+
+  test('a part dragged back in line with its neighbour takes the bend away', () => {
+    const bent = drag(0, -60)
+    assert.deepEqual(drag(2, 43, bent), { waypoints: [{ x: 320, y: 260 }] })
+    const flat = end(400, 0, 40)
+    const straight = drag(0, 200, undefined, source, flat)
+    // A line that is straight again is the automatic one.
+    assert.equal(drag(2, 41, straight, source, flat), null)
+  })
+
+  test('a line taken past a table leaves it on that side, and never runs down inside it', () => {
+    const beyond = routing.route(source, target, drag(1, 700))
+    assert.deepEqual([beyond.sourceSide, beyond.targetSide], ['right', 'right'])
+    const before = routing.route(source, target, drag(1, -50))
+    assert.deepEqual([before.sourceSide, before.targetSide], ['left', 'left'])
+    assert.deepEqual(drag(1, 390), { waypoints: [{ x: 388, y: 260 }] })
+    assert.deepEqual(drag(1, 600), { waypoints: [{ x: 652, y: 260 }] })
+  })
+
+  test('bends stay where they were put when a table moves, and the ends follow it', () => {
+    const saved = drag(1, 300)
+    const lower = routing.route(end(0, 50, 90), end(500, 400, 460), saved)
+    assert.deepEqual(xy(lower.points), ['240,90', '300,90', '300,460', '500,460'])
+    // A table put down over a bend pushes it out.
+    const over = routing.route(end(100, 0, 40), end(500, 200, 260), saved)
+    assert.ok(over.points.slice(1, -1).every((point) => point.x > 340 || point.x < 100))
+  })
+
+  test('a relation of a table to itself can be bent too', () => {
+    const own = end(0, 0, 60)
+    const line = routing.route(source, own, undefined, true)
+    const saved = bends.startBend(line, 1, [source.rect, own.rect])(-80)
+    assert.deepEqual(xy(routing.route(source, own, saved, true).points), ['0,40', '-80,40', '-80,60', '0,60'])
+  })
+
+  test('the reset button keeps to the line, near the place that was clicked', () => {
+    const { points } = routing.route(source, target)
+    assert.deepEqual(bends.nearestPoint(points, { x: 330, y: 100 }), { x: 320, y: 100 })
+    assert.deepEqual(bends.nearestPoint(points, { x: 0, y: 0 }), { x: 240, y: 40 })
+  })
+
+  test('of lines that run together the shortest is meant, otherwise the closest', () => {
+    const long = { route: routing.route(source, target) }
+    const short = { route: routing.route(source, end(300, 0, 40)) }
+    assert.equal(bends.lineAt([long, short], { x: 270, y: 42 }), short)
+    assert.equal(bends.lineAt([long, short], { x: 322, y: 150 }), long)
+    assert.equal(bends.lineAt([], { x: 0, y: 0 }), undefined)
+  })
+
   test('end markers tell one, many and whether there may be none', () => {
     const draw = (relation) => routing.marker({ x: 100, y: 10 }, 'right', relation)
     const foot = 'M100,5 L109,10 L100,15'
@@ -492,6 +578,30 @@ describe('relation lines', () => {
     assert.equal(selected.get(toProfile().id), 'dbml-flow')
     assert.equal(selected.get(toLines().id), 'dbml-flow')
     assert.equal(selected.get(toInvoices().id), 'dbml-dim')
+  })
+
+  test('a relation lights itself and the fields it joins, without dimming the rest', () => {
+    const lit = withRelations(shownHighlight(model, [], null), model, [toLines().key])
+    assert.deepEqual([...lit.refs], [toLines().id])
+    assert.deepEqual([...lit.fields.get('billing.lines')], ['tenant', 'number'])
+    assert.deepEqual([...lit.fields.get('billing.invoices')], ['tenant', 'number'])
+    assert.equal(lit.bright, null)
+    // A selected table has dimmed the rest; the relation and its tables stand out of that.
+    const over = withRelations(shownHighlight(model, [{ table: 'public.Profile' }], null), model, [toLines().key])
+    assert.deepEqual([...over.refs].sort(), [toProfile().id, toLines().id].sort())
+    assert.deepEqual([...over.bright].sort(), ['billing.invoices', 'billing.lines', 'public.Profile', 'public.users'])
+    assert.equal(withRelations(shownHighlight(model, [], null), model, ['gone']).refs.size, 0)
+  })
+
+  test('only the selected relation is raised over the tables, and it knows whether it was bent', () => {
+    const positions = new Map(model.tables.map((table, index) => [table.name, { x: index * 400, y: 0 }]))
+    const built = (saved, selected) => buildEdges(model, { tables: {}, groups: {}, edges: { [toLines().key]: saved } }, positions, shownHighlight(model, [], null), selected)
+    const find = (edges, ref) => edges.find((edge) => edge.id === ref.id)
+    const edges = built({ color: '#111111' }, toLines().key)
+    assert.ok(find(edges, toLines()).zIndex > 0)
+    assert.ok(!find(edges, toProfile()).zIndex)
+    assert.equal(find(edges, toLines()).data.bent, false)
+    assert.equal(find(built({ waypoints: [{ x: -100, y: 0 }] }), toLines()).data.bent, true)
   })
 
   test('a click on a field selects the field alone, a click on a header the table', () => {
@@ -1027,6 +1137,12 @@ describe('note keywords', () => {
 })
 
 describe('hints', () => {
+  test('shrinks with the canvas, and does not grow past its own size', () => {
+    assert.equal(hints.hintScale(0.3), 0.3)
+    assert.equal(hints.hintScale(1), 1)
+    assert.equal(hints.hintScale(2), 1)
+  })
+
   const field = { name: 'state', type: 'billing.status', pk: false, fk: false, unique: false, notNull: true }
   const enums = [{ name: 'billing.status', note: 'Life cycle', values: [{ name: 'active', note: 'Paid' }, { name: 'closed' }] }]
 

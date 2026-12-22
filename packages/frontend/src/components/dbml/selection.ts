@@ -1,4 +1,4 @@
-import type { DbmlModel } from '../../lib/api'
+import type { DbmlModel, DbmlRef } from '../../lib/api'
 
 export interface Selection {
   table: string
@@ -11,6 +11,15 @@ export interface Highlight {
   tables: Set<string>
   /** Lit fields by table. */
   fields: Map<string, Set<string>>
+}
+
+/** The fields that relations join, by table. */
+function fieldsOf(refs: DbmlRef[]) {
+  const fields = new Map<string, Set<string>>()
+  for (const ref of refs) {
+    for (const end of [ref.from, ref.to]) fields.set(end.table, new Set([...(fields.get(end.table) ?? []), ...end.fields]))
+  }
+  return fields
 }
 
 /** `whole` is the schema a view shows part of: it says which fields are foreign keys. */
@@ -27,14 +36,7 @@ export function highlight(model: DbmlModel, selection: Selection | null, whole: 
   }
   const refs = model.refs.filter((ref) => (own ? own.has(ref.id) : ref.from.table === table || ref.to.table === table))
 
-  const fields = new Map<string, Set<string>>()
-  for (const ref of refs) {
-    for (const end of [ref.from, ref.to]) {
-      const lit = fields.get(end.table) ?? new Set<string>()
-      for (const name of end.fields) lit.add(name)
-      fields.set(end.table, lit)
-    }
-  }
+  const fields = fieldsOf(refs)
   return { refs: new Set(refs.map((ref) => ref.id)), tables: new Set([table, ...fields.keys()]), fields }
 }
 
@@ -64,6 +66,19 @@ export function shownHighlight(model: DbmlModel, selected: Selection[], hover: S
     refs: new Set(layers.flatMap((layer) => [...layer.refs])),
     fields,
     bright: dims ? new Set(layers.flatMap((layer) => [...layer.tables])) : null,
+  }
+}
+
+/** Lights relations by their keys on top of what is shown. That alone dims nothing. */
+export function withRelations(shown: Shown, model: DbmlModel, keys: string[]): Shown {
+  const refs = model.refs.filter((ref) => keys.includes(ref.key))
+  if (!refs.length) return shown
+  const fields = new Map(shown.fields)
+  for (const [table, names] of fieldsOf(refs)) fields.set(table, new Set([...(fields.get(table) ?? []), ...names]))
+  return {
+    refs: new Set([...shown.refs, ...refs.map((ref) => ref.id)]),
+    fields,
+    bright: shown.bright && new Set([...shown.bright, ...refs.flatMap((ref) => [ref.from.table, ref.to.table])]),
   }
 }
 

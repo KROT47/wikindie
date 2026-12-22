@@ -17,7 +17,10 @@ export interface Route {
   targetSide: Side
 }
 
-const STUB = 24
+/** How far a line runs from a table before it turns. */
+export const STUB = 24
+/** The least room between a table and a bend put beside it by hand. */
+const CLEARANCE = 12
 
 const edgeOf = (rect: Rect, side: Side) => (side === 'right' ? rect.x + rect.width : rect.x)
 const outward = (side: Side) => (side === 'right' ? 1 : -1)
@@ -42,9 +45,45 @@ function chooseSides(source: RouteEnd, target: RouteEnd): [Side, Side] {
   return a.x + a.width / 2 <= b.x + b.width / 2 ? ['right', 'left'] : ['left', 'right']
 }
 
+/** The nearest place where a line can run down beside the tables, not inside them. */
+function clearX(x: number, tables: Rect[]) {
+  const taken = tables.map((rect) => [rect.x - CLEARANCE, rect.x + rect.width + CLEARANCE])
+  const free = (at: number) => taken.every(([left, right]) => at <= left || at >= right)
+  return [x, ...taken.flat()].filter(free).reduce((best, at) => (Math.abs(at - x) < Math.abs(best - x) ? at : best), Infinity)
+}
+
+/** Bends with the first and the last one moved out of the tables they lead to. */
+export function clearOf(bends: Point[], source: Rect, target: Rect): Point[] {
+  const last = bends.length - 1
+  return bends.map((bend, index) => {
+    const beside = [...(index === 0 ? [source] : []), ...(index === last ? [target] : [])]
+    return beside.length ? { ...bend, x: Math.round(clearX(bend.x, beside)) } : bend
+  })
+}
+
+/** A line through bends: it leaves each table on the side where its nearest bend is. */
+function bentRoute(source: RouteEnd, target: RouteEnd, waypoints: Point[]): Route {
+  const bends = clearOf(waypoints, source.rect, target.rect)
+  const sideOf = (rect: Rect, bend: Point): Side => (bend.x > rect.x + rect.width / 2 ? 'right' : 'left')
+  const sourceSide = sideOf(source.rect, bends[0])
+  const targetSide = sideOf(target.rect, bends[bends.length - 1])
+  const points = [{ x: edgeOf(source.rect, sourceSide), y: source.rowY }]
+  bends.forEach((bend, index) => {
+    // Each bend is reached along x first, then along y. The last one leads
+    // to the row of the field, wherever its table is by now.
+    points.push({ x: bend.x, y: points[points.length - 1].y }, { x: bend.x, y: index < bends.length - 1 ? bend.y : target.rowY })
+  })
+  points.push({ x: edgeOf(target.rect, targetSide), y: target.rowY })
+  return { points: withoutRepeats(points), sourceSide, targetSide }
+}
+
+const withoutRepeats = (points: Point[]) => points.filter((point, index) => index === 0 || point.x !== points[index - 1].x || point.y !== points[index - 1].y)
+
 const savedSide = (side: string | undefined): Side | undefined => (side === 'left' || side === 'right' ? side : undefined)
 
 export function route(source: RouteEnd, target: RouteEnd, layout?: EdgeLayout, selfReference = false): Route {
+  if (layout?.waypoints?.length) return bentRoute(source, target, layout.waypoints)
+
   let sourceSide: Side
   let targetSide: Side
   if (selfReference) {
@@ -62,22 +101,9 @@ export function route(source: RouteEnd, target: RouteEnd, layout?: EdgeLayout, s
   const out = { x: start.x + outward(sourceSide) * stub, y: start.y }
   const back = { x: end.x + outward(targetSide) * stub, y: end.y }
 
-  const middle: Point[] = [out]
-  const waypoints = selfReference ? undefined : layout?.waypoints
-  if (waypoints?.length) {
-    // Each saved bend is reached along x first, then along y.
-    for (const point of [...waypoints, back]) {
-      const last = middle[middle.length - 1]
-      if (point.x !== last.x && point.y !== last.y) middle.push({ x: point.x, y: last.y })
-      middle.push({ x: point.x, y: point.y })
-    }
-  } else {
-    let trunk = sourceSide === targetSide ? (sourceSide === 'right' ? Math.max(out.x, back.x) : Math.min(out.x, back.x)) : Math.round((out.x + back.x) / 2)
-    trunk += Math.round(layout?.dx ?? 0)
-    middle.push({ x: trunk, y: out.y }, { x: trunk, y: back.y }, back)
-  }
-
-  const points = [start, ...middle, end].filter((point, index, all) => index === 0 || point.x !== all[index - 1].x || point.y !== all[index - 1].y)
+  let trunk = sourceSide === targetSide ? (sourceSide === 'right' ? Math.max(out.x, back.x) : Math.min(out.x, back.x)) : Math.round((out.x + back.x) / 2)
+  trunk += Math.round(layout?.dx ?? 0)
+  const points = withoutRepeats([start, out, { x: trunk, y: out.y }, { x: trunk, y: back.y }, back, end])
   return { points, sourceSide, targetSide }
 }
 
