@@ -107,6 +107,10 @@ npm run dev
 
 Open `http://localhost:5173`. The API runs on `http://localhost:3000` and Vite proxies API and WebSocket traffic during development. Local development defaults to `dev:dev` unless `WIKINDIE_USER` is set, and the workspace lives at `packages/backend/space`.
 
+## Code highlighting
+
+A fenced code block with a language tag is colored in page previews, kanban comments and the editor, in both themes. The editor shows a language picker in the block's corner. Tags already in a file, short ones such as `js` included, are kept as they are; a tag Wikindie does not know, or none at all, leaves the text plain. DBML is supported, in code blocks and in the source view of `.dbml` files. Text over 50,000 characters is not colored.
+
 ## Mermaid diagrams
 
 A fenced code block tagged `mermaid` stays in the Markdown file. Page preview, section preview, and kanban comment preview draw it in the browser. The editor shows the source. In the slash menu, choose **Mermaid diagram** to insert a block with that language.
@@ -330,6 +334,7 @@ scripts            Repository maintenance and screenshot scripts
 | `npm run typecheck` | Type-check backend and frontend workspaces. |
 | `npm run screenshots` | Capture marketing/launch screenshots via Playwright (requires `playwright` installed; see `scripts/screenshots.mjs`). |
 | `node scripts/check-markdown.mjs` | Check wiki links, heading anchors, icon shortcodes, and image widths. |
+| `node scripts/check-highlight.mjs` | Check code highlighting: languages, color contrast, and the DBML grammar. |
 | `node scripts/check-mermaid.mjs` | Render Mermaid against a running dev server. Set `WIKINDIE_URL` when the app is not on port 5173. |
 
 ## Status

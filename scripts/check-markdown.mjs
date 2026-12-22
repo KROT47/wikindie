@@ -620,3 +620,9 @@ test('lists: items split by an empty line keep the - bullet', () => {
   assert.equal(lists.htmlToMarkdown('<ul><li><p>a</p>' + ul(li('b')) + ul(li('c')) + '</li></ul>'), '- a\n  - b\n  - c\n')
   assert.equal(lists.htmlToMarkdown(ul(li('a')) + '<p>between</p>' + ul(li('c'))), '- a\n\nbetween\n\n- c\n')
 })
+
+test('code fences keep their language, and stay without one when they had none', () => {
+  assert.equal(lists.htmlToMarkdown('<pre><code class="language-" data-language="">x</code></pre>'), '```\nx\n```\n')
+  assert.equal(lists.htmlToMarkdown('<pre><code class="language-text">x</code></pre>'), '```text\nx\n```\n')
+  assert.equal(lists.htmlToMarkdown('<pre><code class="language-c++">x</code></pre>'), '```c++\nx\n```\n')
+})

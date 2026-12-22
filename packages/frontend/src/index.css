@@ -25,7 +25,6 @@
   --color-text-muted: #7c8190;
   --color-text-heading: #ebedf2;
   --color-text-link: #7b88f5;
-  --color-text-code: #a0acf8;
   --color-scrollbar-thumb: #2d323e;
   --color-scrollbar-track: #0e1118;
   --color-success: #4ade80;
@@ -57,6 +56,17 @@
 
 :root {
   color-scheme: dark;
+
+  /* Code. scripts/check-highlight.mjs checks the contrast. */
+  --code-background: #0e1118;
+  --code-inline: #2b2b2d;
+  --code-text: #d4d7de;
+  --code-comment: #8b909e;
+  --code-keyword: #e08bb8;
+  --code-string: #8fc38a;
+  --code-number: #e0a35c;
+  --code-function: #e3c878;
+  --code-type: #5fc4b0;
 }
 
 :root:not(.dark) {
@@ -80,7 +90,6 @@
   --color-text-muted: #6b6f7a;
   --color-text-heading: #141620;
   --color-text-link: #3d4bc8;
-  --color-text-code: #3540a8;
   --color-scrollbar-thumb: #c8cbd2;
   --color-scrollbar-track: #f0f1f3;
   --color-success: #16a34a;
@@ -106,6 +115,16 @@
   --color-destructive: #dc2626;
   --color-destructive-foreground: #ffffff;
   --color-ring: #4a58e0;
+
+  --code-background: #ffffff;
+  --code-inline: #e9e9e9;
+  --code-text: #24272e;
+  --code-comment: #6b6f7a;
+  --code-keyword: #a3356f;
+  --code-string: #2f7a3b;
+  --code-number: #a05a00;
+  --code-function: #7d5a00;
+  --code-type: #0f766e;
 }
 
 html,
@@ -262,16 +281,21 @@ textarea {
   padding-left: 1rem;
 }
 
-.markdown-preview code {
-  background: var(--color-input);
-  border: 1px solid var(--color-border);
+.markdown-preview code,
+[data-wikindie-editor] .bn-inline-content code {
+  background: var(--code-inline);
   border-radius: 0.25rem;
-  color: var(--color-text-code);
+  color: var(--code-text);
+  font-family: var(--font-mono);
   padding: 0.1rem 0.3rem;
 }
 
+.markdown-preview a code {
+  color: inherit;
+}
+
 .markdown-preview pre {
-  background: var(--color-input);
+  background: var(--code-background);
   border: 1px solid var(--color-border);
   border-radius: 0.375rem;
   overflow-x: auto;
@@ -280,7 +304,6 @@ textarea {
 
 .markdown-preview pre code {
   background: transparent;
-  border: 0;
   padding: 0;
 }
 

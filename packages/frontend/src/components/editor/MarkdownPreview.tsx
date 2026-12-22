@@ -8,6 +8,7 @@ import { resolveAttachmentObjectUrl } from '../../lib/attachmentCache'
 import { findTreeNode, previewNavigationHref } from '../../lib/paths'
 import { useFilesStore } from '../../lib/store'
 import { parseImageWidth } from './imageWidths'
+import { CodeBlock } from './CodeBlock'
 import { MermaidDiagram } from './MermaidDiagram'
 import { CopyAnchorButton } from './CopyAnchorButton'
 import { remarkBreakTags } from '../../lib/lineBreaks'
@@ -89,13 +90,13 @@ function nodeText(children: ReactNode): string {
   }).join('')
 }
 
-function mermaidSource(children: ReactNode) {
-  const code = Children.toArray(children).find((child) => {
-    if (!isValidElement<{ className?: string }>(child)) return false
-    return /\blanguage-mermaid\b/.test(child.props.className ?? '')
-  })
-  if (!isValidElement<{ children?: ReactNode }>(code)) return null
-  return nodeText(code.props.children).replace(/\n$/, '')
+function fencedCode(children: ReactNode) {
+  const code = Children.toArray(children).find((child) => isValidElement(child) && child.type === 'code')
+  if (!isValidElement<{ className?: string; children?: ReactNode }>(code)) return null
+  return {
+    tag: /(?:^|\s)language-(\S+)/.exec(code.props.className ?? '')?.[1] ?? '',
+    source: nodeText(code.props.children).replace(/\n$/, ''),
+  }
 }
 
 function AttachmentLink({ href, children, ...props }: React.AnchorHTMLAttributes<HTMLAnchorElement> & { href: string }) {
@@ -182,9 +183,10 @@ export function MarkdownPreview({
     },
     img: ({ src = '', alt = '', ...props }: ComponentPropsWithoutRef<'img'>) => <AttachmentImage src={src} alt={alt} {...props} />,
     pre: ({ children }: { children?: ReactNode }) => {
-      const mermaid = mermaidSource(children)
-      if (mermaid != null) return <MermaidDiagram source={mermaid} />
-      return <pre>{children}</pre>
+      const code = fencedCode(children)
+      if (!code) return <pre>{children}</pre>
+      if (code.tag === 'mermaid') return <MermaidDiagram source={code.source} />
+      return <CodeBlock source={code.source} tag={code.tag} />
     },
     table: ({ children, ...props }: ComponentPropsWithoutRef<'table'>) => (
       <div className="markdown-table-scroll">

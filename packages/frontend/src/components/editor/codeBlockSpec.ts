@@ -1,0 +1,67 @@
+import { createCodeBlockSpec } from '@blocknote/core'
+import type { HighlighterGeneric } from '@shikijs/types'
+import { LANGUAGES, resolveLanguage } from '../../lib/highlight/languages'
+
+const PLAIN = 'text'
+
+/** What BlockNote needs of Shiki. It loads a grammar by id, but colors by the block's own tag, with the first theme. */
+export async function createHighlighter() {
+  const { MAX_LENGTH, loadHighlighter, loadLanguage } = await import('../../lib/highlight/highlighter')
+  const shiki = await loadHighlighter()
+  // BlockNote asks again until the language is loaded, so one that failed counts as loaded and stays plain.
+  const failed = new Set<string>()
+  const adapter = {
+    getLoadedThemes: () => shiki.getLoadedThemes(),
+    getLoadedLanguages: () => [...shiki.getLoadedLanguages(), ...failed],
+    loadLanguage: async (id: string) => {
+      try {
+        await loadLanguage(shiki, resolveLanguage(id)!)
+      } catch (error) {
+        failed.add(id)
+        console.warn(`Could not highlight ${id}:`, error)
+      }
+    },
+    codeToTokens: (code: string, options: { lang: string; theme: string }) => {
+      const id = resolveLanguage(options.lang)?.id
+      if (!id || failed.has(id) || code.length > MAX_LENGTH) return { tokens: [] }
+      return shiki.codeToTokens(code, { ...options, lang: id })
+    },
+  }
+  return adapter as unknown as HighlighterGeneric<any, any>
+}
+
+const spec = createCodeBlockSpec({
+  // Empty, so that a fence without a language is saved without one.
+  defaultLanguage: '',
+  supportedLanguages: {
+    [PLAIN]: { name: 'Plain text', aliases: ['plaintext', 'txt'] },
+    ...Object.fromEntries(LANGUAGES.map(({ id, name, aliases }) => [id, { name, aliases }])),
+  },
+  createHighlighter,
+})
+
+/** The picker lists ids only. Make it show the block's own tag (`js`, or one we do not know) without changing it. */
+function showTag(select: HTMLSelectElement, tag: string) {
+  select.setAttribute('aria-label', 'Code language')
+  if (!tag || select.value === tag) return
+  const id = resolveLanguage(tag)?.id
+  const option = [...select.options].find(({ value }) => value === id)
+  if (option) option.value = tag
+  else select.prepend(new Option(tag, tag))
+  select.value = tag
+}
+
+const { render } = spec.implementation
+
+export const codeBlockSpec: typeof spec = {
+  ...spec,
+  implementation: {
+    ...spec.implementation,
+    render(block, editor) {
+      const view = render.call(this, block, editor)
+      const select = (view.dom as HTMLElement).querySelector('select')
+      if (select) showTag(select, block.props.language)
+      return view
+    },
+  },
+}

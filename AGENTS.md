@@ -7,7 +7,7 @@ Single source of truth for all coding agents working in this repository (Claude 
 - npm workspaces with the root `package-lock.json`; do not switch to pnpm/yarn. Node.js 22+. Install with `npm install` from the repo root.
 - `npm run dev` (root) runs backend + frontend concurrently. Frontend at `http://localhost:5173`, backend at `http://localhost:3000` with Vite proxying `/api`, `/mcp`, and `/ws`.
 - Per-workspace: `npm run dev -w packages/backend`, `npm run dev -w packages/frontend`, `npm run typecheck -w packages/<pkg>`.
-- Verification is `npm run typecheck` + `npm run build`. There is **no test runner, lint, or formatter** configured; `node scripts/check-markdown.mjs` checks Markdown conversion and `node scripts/check-dbml.mjs` checks the DBML backend and diagram logic.
+- Verification is `npm run typecheck` + `npm run build`. There is **no test runner, lint, or formatter** configured; `node scripts/check-markdown.mjs` checks Markdown conversion `node scripts/check-dbml.mjs` checks the DBML backend and diagram logic, and `node scripts/check-highlight.mjs` checks code highlighting.
 - `npm run build` builds backend, builds frontend, then `scripts/copy-frontend.mjs` copies `packages/frontend/dist` to `packages/backend/public`. `npm run start` requires that build output to exist.
 - MCP stdio bridge entrypoint after build: `packages/backend/dist/mcp-stdio.js`. It requires `WIKINDIE_URL` and `WIKINDIE_API_KEY`.
 
@@ -66,6 +66,7 @@ When finishing a roadmap task (a `WK-*` card on the `Wikindie/Roadmap` board), d
 - State: Zustand. `useAuthStore` persists `token`/`username` in `localStorage` under keys `wikindie:token` and `wikindie:username`. `useFilesStore` holds the page tree.
 - WebSocket file events arrive as Markdown paths like `Page.md` or `Page/_Index.md`; refresh logic in `pages/PageView.tsx` matches against those exact forms.
 - Editor stack: BlockNote (`@blocknote/*`, pinned at 0.50) for the rich editor; `react-markdown` + `remark-gfm` for rendering. Mermaid diagrams are fenced `mermaid` code blocks drawn only in preview by `MarkdownPreview`; do not upgrade BlockNote to get a diagram block.
+- Code highlighting is Shiki with the JavaScript engine, in `src/lib/highlight/`; the preview, the editor (`codeBlockSpec.ts`) and the DBML source view share it. Colors are the `--code-*` variables in `index.css`. Import grammars one by one from `@shikijs/langs/*` in `languages.ts`, never the `shiki` package, which bundles them all. `dbml.ts` is our own grammar.
 - Page icons are emoji glyphs picked from the full emoji-mart set (shared `IconPicker`, stored as the raw glyph). Legacy friendly ids in `src/lib/icons.ts` (e.g., `project`, `idea`, `devlog`) still resolve for back-compat, and Markdown supports matching shortcodes like `:idea:`.
 
 ### Build pipeline

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { filterSuggestionItems } from '@blocknote/core'
+import { BlockNoteSchema, filterSuggestionItems } from '@blocknote/core'
 import {
   getDefaultReactEmojiPickerItems,
   getDefaultReactSlashMenuItems,
@@ -19,9 +19,12 @@ import { resolveAttachmentObjectUrl } from '../../lib/attachmentCache'
 import { findTreeNode, previewNavigationHref } from '../../lib/paths'
 import { useFilesStore } from '../../lib/store'
 import { blocksToMarkdown } from './blocksToMarkdown'
+import { codeBlockSpec } from './codeBlockSpec'
 import { applyImageWidths, collectImageWidths, restoreImageWidths } from './imageWidths'
 import { pagePickerItems } from './pagePicker'
 import { hrefForEditorLink, protectWikiReferences, restoreProtectedWikiReferences } from './wikiReferences'
+
+const schema = BlockNoteSchema.create().extend({ blockSpecs: { codeBlock: codeBlockSpec } })
 
 const HIDDEN_SLASH_ITEMS = new Set(['Audio', 'Video'])
 
@@ -78,6 +81,7 @@ export function BlockEditor({ pageId, pagePath = '', pageIndex, value, onChange,
   editableRef.current = editable
   folderRef.current = folder
   const editor = useCreateBlockNote({
+    schema,
     links: {
       isValidLink: isValidWikindieLink,
       onClick: (event) => {

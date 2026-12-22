@@ -15,6 +15,35 @@
   color: inherit;
 }
 
+/* Code blocks follow the app theme instead of BlockNote's fixed black. */
+[data-wikindie-editor] .bn-block-content[data-content-type="codeBlock"] {
+  background: var(--code-background);
+  border: 1px solid var(--color-border);
+  border-radius: 0.375rem;
+  color: var(--code-text);
+  margin-block: 0.25rem;
+}
+
+[data-wikindie-editor] .bn-block-content[data-content-type="codeBlock"] > pre {
+  padding: 2.25rem 1rem 1rem;
+}
+
+/* Always visible: a touch screen has no hover to reveal it. */
+[data-wikindie-editor] .bn-block-content[data-content-type="codeBlock"] > div > select {
+  left: 1rem;
+  color: var(--color-text-muted);
+  opacity: 1;
+}
+
+[data-wikindie-editor] .bn-block-content[data-content-type="codeBlock"] > div > select:is(:hover, :focus-visible) {
+  color: var(--color-text);
+}
+
+[data-wikindie-editor] .bn-block-content[data-content-type="codeBlock"] > div > select > option {
+  background: var(--color-card);
+  color: var(--color-text);
+}
+
 /* BlockNote appends floating UI portals directly under <body>. Keep that
    portal out of normal document layout so it cannot make the whole app scroll. */
 body > .bn-root:not(.bn-container) {
