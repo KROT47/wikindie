@@ -97,6 +97,17 @@ Table inventory {
   }
 }
 
+// A composite foreign key: a character can only wear what is in its inventory.
+Table equipment {
+  character_id int
+  slot varchar(16)
+  item_id int [not null]
+
+  indexes {
+    (character_id, slot) [pk]
+  }
+}
+
 Table orders [note: 'Shop purchases'] {
   id int [pk, increment]
   player_id int [not null]
@@ -114,10 +125,45 @@ Table order_lines {
   }
 }
 
+// A name like auth.sessions puts a table in another database schema.
+// Tables written without one are in \`public\`.
+Enum auth.provider {
+  email
+  google
+  apple
+}
+
+Table auth.identities [note: 'Ways to sign in'] {
+  player_id int
+  provider auth.provider
+  external_id varchar [not null]
+
+  indexes {
+    (player_id, provider) [pk]
+  }
+}
+
+Table auth.sessions {
+  id uuid [pk]
+  player_id int [not null]
+  expires_at timestamp [not null]
+}
+
+Table analytics.events {
+  id bigint [pk, increment]
+  session_id uuid
+  name varchar(64) [not null]
+  happened_at timestamp [not null]
+}
+
+Ref: auth.identities.player_id > players.id [delete: cascade]
+Ref: auth.sessions.player_id > players.id [delete: cascade]
+Ref: analytics.events.session_id > auth.sessions.id [delete: set null]
 Ref: profiles.player_id - players.id [delete: cascade]
 Ref: characters.player_id > players.id [delete: cascade]
 Ref: inventory.character_id > characters.id [delete: cascade]
 Ref: inventory.item_id > items.id
+Ref: equipment.(character_id, item_id) > inventory.(character_id, item_id) [delete: cascade]
 Ref: orders.player_id > players.id
 Ref: order_lines.order_id > orders.id [delete: cascade]
 Ref: order_lines.item_id > items.id
@@ -130,12 +176,18 @@ TableGroup accounts [color: #D6EAF8, note: 'Who plays'] {
 TableGroup game [color: #D5F5E3, note: 'What they own'] {
   characters
   inventory
+  equipment
   items
 }
 
 TableGroup shop [color: #FDEBD0, note: 'What they buy'] {
   orders
   order_lines
+}
+
+TableGroup access [color: #E8DAEF, note: 'How they get in'] {
+  auth.identities
+  auth.sessions
 }
 
 Note hints {
@@ -146,6 +198,16 @@ DiagramView play {
   TableGroups {
     accounts
     game
+  }
+}
+
+DiagramView sign_ins {
+  Tables {
+    players
+  }
+  Schemas {
+    auth
+    analytics
   }
 }
 
