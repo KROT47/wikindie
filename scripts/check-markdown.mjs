@@ -13,7 +13,7 @@ import rehypeParse from 'rehype-parse'
 import rehypeRemark from 'rehype-remark'
 import rehypeStringify from 'rehype-stringify'
 import { unified } from 'unified'
-import { markdownToHTML } from '@blocknote/core'
+import { BlockNoteEditor, markdownToHTML } from '@blocknote/core'
 
 const storage = new Map()
 globalThis.localStorage = {
@@ -39,6 +39,7 @@ const paths = await server.ssrLoadModule('/src/lib/paths.ts')
 const wiki = await server.ssrLoadModule('/src/components/editor/wikiReferences.ts')
 const widths = await server.ssrLoadModule('/src/components/editor/imageWidths.ts')
 const anchors = await server.ssrLoadModule('/src/lib/anchors.ts')
+const { schema } = await server.ssrLoadModule('/src/components/editor/schema.ts')
 const lists = await server.ssrLoadModule('/src/components/editor/blocksToMarkdown.ts')
 
 after(() => server.close())
@@ -625,4 +626,34 @@ test('code fences keep their language, and stay without one when they had none',
   assert.equal(lists.htmlToMarkdown('<pre><code class="language-" data-language="">x</code></pre>'), '```\nx\n```\n')
   assert.equal(lists.htmlToMarkdown('<pre><code class="language-text">x</code></pre>'), '```text\nx\n```\n')
   assert.equal(lists.htmlToMarkdown('<pre><code class="language-c++">x</code></pre>'), '```c++\nx\n```\n')
+})
+
+test('inline code can also be a link, bold, italic or struck', () => {
+  const { marks } = BlockNoteEditor.create({ schema }).pmSchema
+  const code = marks.code.create()
+  assert.equal(code.addToSet([code]).length, 1)
+  for (const name of ['link', 'bold', 'italic', 'strike']) {
+    const other = marks[name].create(name === 'link' ? { href: 'https://example.com' } : null)
+    assert.equal(code.addToSet([other]).length, 2, name)
+    assert.equal(other.addToSet([code]).length, 2, name)
+  }
+})
+
+test('formatting around inline code is saved, whatever the order of the tags', () => {
+  const link = (text) => `<a href="https://example.com">${text}</a>`
+  for (const [html, markdown] of [
+    [`<code>${link('x')}</code>`, '[`x`](https://example.com)'],
+    [link('<code>x</code>'), '[`x`](https://example.com)'],
+    ['<code><strong>x</strong></code>', '**`x`**'],
+    [`<strong><code>${link('x')}</code></strong>`, '**[`x`](https://example.com)**'],
+    [`<code>a${link('b')}</code>`, '`a`[`b`](https://example.com)'],
+    [`${link('see ')}<code>${link('x')}</code>${link(' now')}`, '[see `x` now](https://example.com)'],
+    ['<strong>see </strong><code><strong>x</strong></code><strong> now</strong>', '**see `x` now**'],
+    [`<strong>a </strong><code><strong>${link('x')}</strong></code><strong>${link(' b')}</strong>`, '**a [`x` b](https://example.com)**'],
+    [`<code>${link('x')}</code> <a href="/other">y</a>`, '[`x`](https://example.com) [y](/other)'],
+    ['a <code>b</code> c', 'a `b` c'],
+  ]) {
+    assert.equal(lists.htmlToMarkdown(`<p>${html}</p>`), `${markdown}\n`)
+  }
+  assert.equal(lists.htmlToMarkdown('<pre><code class="language-js">a <b>x</b></code></pre>'), '```js\na x\n```\n')
 })

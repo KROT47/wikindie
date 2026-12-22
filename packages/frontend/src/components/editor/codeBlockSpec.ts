@@ -1,4 +1,4 @@
-import { createCodeBlockSpec } from '@blocknote/core'
+import { createCodeBlockSpec, createExtension, type Extension } from '@blocknote/core'
 import type { HighlighterGeneric } from '@shikijs/types'
 import { LANGUAGES, resolveLanguage } from '../../lib/highlight/languages'
 
@@ -51,10 +51,31 @@ function showTag(select: HTMLSelectElement, tag: string) {
   select.value = tag
 }
 
+type InputRule = NonNullable<Extension['inputRules']>[number]
+
+// BlockNote's rule for a typed fence gives the new block empty content. That erases the
+// text already in the paragraph and leaves the cursor in the next block. Without
+// `content` the paragraph becomes code in place, as it does for a heading.
+const keepText = (rule: InputRule): InputRule => ({
+  ...rule,
+  replace: (context) => {
+    const block = rule.replace(context)
+    if (!block) return block
+    const { content: _content, ...rest } = block
+    return rest
+  },
+})
+
+const extensions = spec.extensions?.map((factory) => {
+  const extension = (factory as () => Extension)()
+  return extension.inputRules ? createExtension({ ...extension, inputRules: extension.inputRules.map(keepText) }) : factory
+})
+
 const { render } = spec.implementation
 
 export const codeBlockSpec: typeof spec = {
   ...spec,
+  extensions,
   implementation: {
     ...spec.implementation,
     render(block, editor) {

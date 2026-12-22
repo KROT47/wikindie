@@ -14,7 +14,7 @@ register()
 const root = fileURLToPath(new URL('..', import.meta.url))
 const { LANGUAGES, resolveLanguage } = await import('../packages/frontend/src/lib/highlight/languages.ts')
 const { MAX_LENGTH, loadHighlighter, tokenize } = await import('../packages/frontend/src/lib/highlight/highlighter.ts')
-const { createHighlighter } = await import('../packages/frontend/src/components/editor/codeBlockSpec.ts')
+const { codeBlockSpec, createHighlighter } = await import('../packages/frontend/src/components/editor/codeBlockSpec.ts')
 
 /** The color name (`keyword`) of every piece of text, neighbours of one color joined. */
 async function colors(code, tag) {
@@ -173,4 +173,12 @@ test('DBML: a table after a nested block, odd names and multiline text', async (
   for (const [text, color] of [['"my table"', 'type'], ['note', 'text'], ['varchar', 'type'], ['"full name"', 'text'], ['"timestamp with time zone"', 'type'], ['after', 'text'], ['// still text', 'string'], ["it's fine", 'string'], ['Table no', 'comment'], ['TABLE', 'keyword'], ['next', 'type'], ['null', 'number']]) {
     assert.equal(colorOf(tokens, text), color, text)
   }
+})
+
+test('a typed fence turns the paragraph into code without replacing its text', () => {
+  const rules = codeBlockSpec.extensions.flatMap((extension) => (typeof extension === 'function' ? extension({}) : extension).inputRules ?? [])
+  assert.equal(rules.length, 1)
+  const block = rules[0].replace({ match: rules[0].find.exec('```ts ') })
+  // An empty `content` would erase the text and leave the cursor outside the block.
+  assert.deepEqual(block, { type: 'codeBlock', props: { language: 'typescript' } })
 })

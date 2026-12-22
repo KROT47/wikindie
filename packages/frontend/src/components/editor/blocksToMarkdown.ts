@@ -1,5 +1,5 @@
 import type { BlockNoteEditor } from '@blocknote/core'
-import type { Root } from 'hast'
+import type { Element, ElementContent, Root } from 'hast'
 import type { List, Nodes, Root as MarkdownRoot } from 'mdast'
 import rehypeParse from 'rehype-parse'
 import rehypeRemark from 'rehype-remark'
@@ -60,6 +60,42 @@ function blockNoteCleanup() {
   }
 }
 
+const wrapText = (code: Element, nodes: ElementContent[]): ElementContent[] =>
+  nodes.map((node) => {
+    if (node.type === 'text') return { ...code, children: [node] }
+    if (node.type !== 'element' || !node.children.length) return node
+    return { ...node, children: wrapText(code, node.children) }
+  })
+
+const REJOINED = new Set(['a', 'strong', 'em', 's', 'del'])
+
+const sameFormat = (a: ElementContent | undefined, b: ElementContent): a is Element =>
+  a?.type === 'element' && b.type === 'element' && a.tagName === b.tagName && REJOINED.has(a.tagName) && a.properties.href === b.properties.href
+
+// BlockNote puts a link inside the code around it, and Markdown has no formatting
+// inside code, so the link would be lost. Make code the innermost tag, then rejoin
+// the link or bold that BlockNote split where the code began and ended.
+function codeInnermost() {
+  return (tree: Root) => {
+    visit(tree, 'element', (node, index, parent) => {
+      if (node.tagName === 'pre') return SKIP
+      if (node.tagName !== 'code' || !parent || index === undefined || !node.children.some((child) => child.type === 'element')) return undefined
+      const nodes = wrapText(node, node.children)
+      parent.children.splice(index, 1, ...nodes)
+      return [SKIP, index + nodes.length]
+    })
+    visit(tree, 'element', (node) => {
+      const children: ElementContent[] = []
+      for (const child of node.children) {
+        const previous = children.at(-1)
+        if (sameFormat(previous, child)) previous.children.push(...(child as Element).children)
+        else children.push(child)
+      }
+      node.children = children
+    })
+  }
+}
+
 // An empty line between two bullet items splits them into two lists. Markdown
 // cannot hold that line, and the serializer would mark the second list with `*`.
 function mergeSplitLists() {
@@ -85,6 +121,7 @@ export function htmlToMarkdown(html: string) {
     unified()
       .use(rehypeParse, { fragment: true })
       .use(blockNoteCleanup)
+      .use(codeInnermost)
       .use(rehypeRemark)
       .use(mergeSplitLists)
       .use(remarkGfm)
