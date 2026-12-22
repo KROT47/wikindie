@@ -26,6 +26,7 @@ const geometry = await import('../packages/frontend/src/components/dbml/geometry
 const arrangement = await import('../packages/frontend/src/components/dbml/layout.ts')
 const routing = await import('../packages/frontend/src/components/dbml/routing.ts')
 const { highlight } = await import('../packages/frontend/src/components/dbml/selection.ts')
+const { positionChange } = await import('../packages/frontend/src/components/dbml/positions.ts')
 
 const fixture = await fs.readFile(path.join(root, 'scripts/fixtures/schema.dbml'), 'utf8')
 
@@ -269,6 +270,137 @@ describe('relation lines', () => {
   })
 })
 
+describe('saving positions', () => {
+  const schema = 'Table a {\n  id int [pk]\n}\nTable b {\n  id int [pk]\n  a int [ref: > a.id]\n}\nTable c {\n  b int [ref: > b.id]\n}\nNote todo {\n  \'x\'\n}\n'
+  const ab = 'public.a::id|public.b::a'
+  const bc = 'public.b::id|public.c::b'
+  const file = 'Save/s.dbml'
+  const layoutFile = `${file}.layout.json`
+  const written = () => fs.readFile(path.join(space, layoutFile), 'utf8')
+  const save = async (change, layout, source = schema) => {
+    await put(file, source)
+    if (layout === null) await fs.rm(path.join(space, layoutFile), { force: true })
+    else if (layout !== undefined) await put(layoutFile, typeof layout === 'string' ? layout : JSON.stringify(layout))
+    return dbmlFiles.saveDbmlLayout(file, change)
+  }
+
+  test('writes the file exactly as dddbml writes it, adding notes', async () => {
+    await save(
+      { moved: { tables: { 'public.b': { x: 300.4, y: 20 } } }, placed: { tables: { 'public.a': { x: 0, y: 0 } }, notes: { todo: { x: -40, y: -200 } } } },
+      {
+        version: 1,
+        edgeRouting: 2,
+        tables: {},
+        groups: { z: { color: '#D0E8FF' }, empty: {} },
+        edges: { [bc]: { color: '#111111', sourceSide: 'left', dx: 10 }, [ab]: { waypoints: [{ x: 1, y: 2 }, { x: 3, y: 2 }] } },
+      },
+    )
+    assert.equal(
+      await written(),
+      [
+        '{',
+        '  "version": 1,',
+        '  "edgeRouting": 2,',
+        '  "tables": {',
+        '    "public.a": { "x": 0, "y": 0 },',
+        '    "public.b": { "x": 300, "y": 20 }',
+        '  },',
+        '  "groups": {',
+        '    "z": { "color": "#D0E8FF" }',
+        '  },',
+        '  "edges": {',
+        `    "${ab}": {`,
+        '      "waypoints": [',
+        '        { "x": 1, "y": 2 },',
+        '        { "x": 3, "y": 2 }',
+        '      ]',
+        '    },',
+        `    "${bc}": { "color": "#111111", "sourceSide": "left", "dx": 10 }`,
+        '  },',
+        '  "notes": {',
+        '    "todo": { "x": -40, "y": -200 }',
+        '  }',
+        '}',
+        '',
+      ].join('\n'),
+    )
+    assert.deepEqual((await fs.readdir(path.join(space, 'Save'))).sort(), ['s.dbml', 's.dbml.layout.json'])
+  })
+
+  test('starts a new file when there is none', async () => {
+    await save({ moved: { tables: { 'public.a': { x: 5, y: 6 } } }, placed: {} }, null)
+    assert.equal(await written(), '{\n  "version": 1,\n  "edgeRouting": 2,\n  "tables": {\n    "public.a": { "x": 5, "y": 6 }\n  },\n  "groups": {\n  },\n  "edges": {}\n}\n')
+  })
+
+  test('moved overwrites a position, placed only fills a missing one', async () => {
+    const layout = await save(
+      { moved: { tables: { 'public.a': { x: 100, y: 100 } } }, placed: { tables: { 'public.b': { x: 9, y: 9 }, 'public.c': { x: 7, y: 7 }, 'public.nope': { x: 1, y: 1 } } } },
+      { version: 1, tables: { 'public.a': { x: 1, y: 1, color: '#8b5cf6' }, 'public.b': { x: 2, y: 2 } } },
+    )
+    assert.deepEqual(layout.tables, {
+      'public.a': { x: 100, y: 100, color: '#8b5cf6' },
+      'public.b': { x: 2, y: 2 },
+      'public.c': { x: 7, y: 7 },
+    })
+  })
+
+  test('drops what belongs to vanished tables, and resets automatic bends of moved ones', async () => {
+    const bends = { waypoints: [{ x: 1, y: 1 }] }
+    const layout = await save(
+      { moved: { tables: { 'public.a': { x: 50, y: 50 } } }, placed: {} },
+      {
+        version: 1,
+        tables: { 'public.a': { x: 0, y: 0 }, 'public.old': { x: 3, y: 3 } },
+        edges: {
+          [ab]: { auto: true, color: '#222222', ...bends },
+          [bc]: { auto: true, ...bends },
+          'public.a::id|public.b::id': bends,
+          'public.old::id|public.a::id': bends,
+        },
+        notes: { todo: { x: 1, y: 1 }, gone: { x: 2, y: 2 } },
+      },
+    )
+    assert.deepEqual(Object.keys(layout.tables), ['public.a'])
+    assert.deepEqual(layout.edges, { [ab]: { color: '#222222' }, [bc]: { auto: true, ...bends }, 'public.a::id|public.b::id': bends })
+    assert.deepEqual(Object.keys(layout.notes), ['todo'])
+  })
+
+  test('writes nothing when the schema or the layout file cannot be read', async () => {
+    const change = { moved: { tables: { 'public.a': { x: 1, y: 1 } } }, placed: {} }
+    const kept = '{"version":1,"tables":{"public.a":{"x":9,"y":9}}}'
+    await assert.rejects(save(change, kept, 'Table a {'), status(422))
+    assert.equal(await written(), kept)
+    const conflict = '{\n<<<<<<< HEAD\n=======\n>>>>>>> other\n}\n'
+    await assert.rejects(save(change, conflict), status(409))
+    assert.equal(await written(), conflict)
+  })
+
+  test('refuses coordinates that are not numbers', async () => {
+    await assert.rejects(save({ moved: { tables: { 'public.a': { x: 'left', y: 1 } } }, placed: {} }, null), status(400))
+    await assert.rejects(save(undefined, null), status(400))
+    await assert.rejects(written(), { code: 'ENOENT' })
+  })
+
+  test('saves that arrive together all survive', async () => {
+    await save({ moved: {}, placed: {} }, null)
+    await Promise.all(['a', 'b', 'c'].map((name, index) => dbmlFiles.saveDbmlLayout(file, { moved: { tables: { [`public.${name}`]: { x: index, y: index } } }, placed: {} })))
+    assert.deepEqual(Object.keys(JSON.parse(await written()).tables), ['public.a', 'public.b', 'public.c'])
+  })
+
+  test('the diagram sends dragged nodes as moved and the rest as placed', () => {
+    const nodes = [
+      { id: 'group:g', type: 'group-frame', position: { x: 0, y: 0 } },
+      { id: 'table:public.a', type: 'table', position: { x: 1.4, y: 2 } },
+      { id: 'table:public.b', type: 'table', position: { x: 3, y: 4 } },
+      { id: 'note:todo', type: 'sticky', position: { x: 5, y: 6 } },
+    ]
+    assert.deepEqual(positionChange(nodes, new Set(['table:public.a'])), {
+      moved: { tables: { 'public.a': { x: 1, y: 2 } }, notes: {} },
+      placed: { tables: { 'public.b': { x: 3, y: 4 } }, notes: { todo: { x: 5, y: 6 } } },
+    })
+  })
+})
+
 describe('large schemas', () => {
   test('are parsed without blocking the server', async () => {
     const fields = Array.from({ length: 12 }, (_, i) => `  field_${i} varchar [not null, note: 'n']\n`).join('')
@@ -448,6 +580,35 @@ describe('HTTP API', () => {
     assert.equal(result.body.source, fixture)
     assert.equal(result.body.model.tables.length, 4)
     assert.equal((await call('GET', '/api/dbml/Api/schema.dbml', undefined, null)).status, 401)
+  })
+
+  test('PUT saves positions for editors, without telling clients the tree changed', async () => {
+    const events = []
+    const socket = new WebSocket(`${origin.replace('http', 'ws')}/ws?token=${token}`)
+    socket.addEventListener('message', (message) => events.push(JSON.parse(message.data)))
+    await new Promise((resolve) => socket.addEventListener('open', resolve))
+    // Let the watcher settle after the schema was added.
+    await new Promise((resolve) => setTimeout(resolve, 1500))
+    events.length = 0
+
+    const change = { moved: { tables: { 'public.users': { x: 10, y: 20 } } }, placed: {} }
+    const result = await call('PUT', '/api/dbml-layout/Api/schema.dbml', change)
+    assert.equal(result.status, 200)
+    assert.deepEqual(result.body.layout.tables['public.users'], { x: 10, y: 20 })
+    await new Promise((resolve) => setTimeout(resolve, 1500))
+    socket.close()
+    assert.ok(events.some((event) => event.type === 'file:changed' && event.path === 'Api/schema.dbml.layout.json'))
+    assert.ok(!events.some((event) => event.type === 'tree:changed'), JSON.stringify(events))
+  })
+
+  test('PUT refuses readonly users and guests', async () => {
+    const change = { moved: { tables: { 'public.users': { x: 1, y: 1 } } }, placed: {} }
+    assert.equal((await call('PUT', '/api/dbml-layout/Api/schema.dbml', change, null)).status, 401)
+    await call('POST', '/api/admin/users', { username: 'viewer', password: 'viewer-pass-1', role: 'readonly' })
+    const viewer = (await call('POST', '/api/auth/login', { username: 'viewer', password: 'viewer-pass-1' }, null)).body.token
+    assert.ok(viewer)
+    assert.equal((await call('PUT', '/api/dbml-layout/Api/schema.dbml', change, viewer)).status, 403)
+    assert.equal((await call('PUT', '/api/dbml-layout/..%2Fx.dbml', change)).status, 400)
   })
 
   test('GET refuses paths outside the space and files that are not DBML', async () => {

@@ -1,10 +1,10 @@
 import { useAuthStore, useRuntimeConfigStore } from './store'
 import type { Role, RuntimeConfig } from './store'
 import type { DbmlError, DbmlModel } from '../../../backend/src/lib/dbml'
-import type { DbmlLayout } from '../../../backend/src/lib/dbmlLayout'
+import type { DbmlLayout, PositionChange } from '../../../backend/src/lib/dbmlLayout'
 
 export type * from '../../../backend/src/lib/dbml'
-export type { DbmlLayout, EdgeLayout } from '../../../backend/src/lib/dbmlLayout'
+export type { DbmlLayout, EdgeLayout, PositionChange } from '../../../backend/src/lib/dbmlLayout'
 
 export interface MarkdownFile {
   content: string
@@ -283,6 +283,8 @@ export const api = {
   users: () => request<{ users: { username: string }[] }>('/api/users'),
   page: (path: string) => request<PageBundle>(`/api/page/${encodePath(path)}`),
   dbml: (path: string) => request<DbmlDocument>(`/api/dbml/${encodePath(path)}`),
+  saveDbmlLayout: (path: string, change: PositionChange) =>
+    request<{ layout: DbmlLayout }>(`/api/dbml-layout/${encodePath(path)}`, { method: 'PUT', body: JSON.stringify(change) }),
   taskOverview: (path: string) => request<TaskOverview>(`/api/page/${encodePath(path)}/tasks`),
   writePage: (path: string, content: string, frontmatter: Record<string, unknown>) =>
     request<PageBundle>(`/api/page/${encodePath(path)}`, {

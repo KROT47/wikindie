@@ -1,14 +1,15 @@
-import { Background, Controls, MiniMap, ReactFlow, useNodesState, type EdgeTypes, type NodeMouseHandler, type NodeTypes } from '@xyflow/react'
+import { Background, Controls, MiniMap, ReactFlow, useNodesState, type EdgeTypes, type NodeMouseHandler, type NodeTypes, type OnNodeDrag } from '@xyflow/react'
 import '@xyflow/react/style.css'
 import { useEffect, useMemo, useState } from 'react'
-import type { DbmlLayout, DbmlModel } from '../../lib/api'
+import type { DbmlLayout, DbmlModel, PositionChange } from '../../lib/api'
 import { Spinner } from '../ui/Spinner'
 import { groupColor, tableColor } from './colors'
 import { buildEdges } from './edges'
-import { groupFrame, NOTE_SIZE, tableSize } from './geometry'
+import { groupFrame, NOTE_SIZE, tableSize, type Point } from './geometry'
 import GroupNode, { type GroupNodeType } from './GroupNode'
 import { arrange, type Placement } from './layout'
 import NoteNode, { type NoteNodeType } from './NoteNode'
+import { positionChange } from './positions'
 import RelationEdge from './RelationEdge'
 import { highlight, type Selection } from './selection'
 import TableNode, { type TableNodeType } from './TableNode'
@@ -19,9 +20,13 @@ type DiagramNode = TableNodeType | GroupNodeType | NoteNodeType
 const nodeTypes: NodeTypes = { table: TableNode, 'group-frame': GroupNode, sticky: NoteNode }
 const edgeTypes: EdgeTypes = { relation: RelationEdge }
 
-function buildNodes(model: DbmlModel, layout: DbmlLayout, placement: Placement): DiagramNode[] {
-  const groups = model.groups.flatMap((group): GroupNodeType[] => {
-    const members = model.tables.filter((table) => table.group === group.name).map((table) => ({ ...placement.tables[table.name], ...tableSize(table) }))
+/** Frames are drawn from where the tables are now, so they follow a drag. */
+function buildGroups(model: DbmlModel, layout: DbmlLayout, positions: Map<string, Point>): GroupNodeType[] {
+  return model.groups.flatMap((group): GroupNodeType[] => {
+    const members = model.tables.flatMap((table) => {
+      const position = positions.get(table.name)
+      return table.group === group.name && position ? [{ ...position, ...tableSize(table) }] : []
+    })
     if (!members.length) return []
     const { x, y, width, height } = groupFrame(members)
     return [{
@@ -36,6 +41,9 @@ function buildNodes(model: DbmlModel, layout: DbmlLayout, placement: Placement):
       zIndex: -1,
     }]
   })
+}
+
+function buildNodes(model: DbmlModel, layout: DbmlLayout, placement: Placement): DiagramNode[] {
   const tables: TableNodeType[] = model.tables.map((table) => ({
     id: `table:${table.name}`,
     type: 'table',
@@ -50,10 +58,17 @@ function buildNodes(model: DbmlModel, layout: DbmlLayout, placement: Placement):
     ...NOTE_SIZE,
     data: { note },
   }))
-  return [...groups, ...tables, ...notes]
+  return [...tables, ...notes]
 }
 
-export default function DbmlDiagram({ model, layout }: { model: DbmlModel; layout: DbmlLayout }) {
+interface Props {
+  model: DbmlModel
+  layout: DbmlLayout
+  /** Saves positions after a drag. Without it tables move on screen only. */
+  onMove?: (change: PositionChange) => void
+}
+
+export default function DbmlDiagram({ model, layout, onMove }: Props) {
   const dark = useDarkTheme()
   const [placement, setPlacement] = useState<{ model: DbmlModel; layout: DbmlLayout; positions: Placement } | null>(null)
   const [failure, setFailure] = useState('')
@@ -76,7 +91,15 @@ export default function DbmlDiagram({ model, layout }: { model: DbmlModel; layou
 
   const built = useMemo(() => (placement ? buildNodes(placement.model, placement.layout, placement.positions) : []), [placement])
   const [nodes, setNodes, onNodesChange] = useNodesState<DiagramNode>([])
-  useEffect(() => setNodes(built), [built, setNodes])
+  // A reload that arrives during a drag must not snatch the table back.
+  useEffect(
+    () =>
+      setNodes((current) => {
+        const dragged = new Map(current.filter((node) => node.dragging).map((node) => [node.id, node]))
+        return built.map((node) => dragged.get(node.id) ?? node)
+      }),
+    [built, setNodes],
+  )
 
   const [selection, setSelection] = useState<Selection | null>(null)
   const lit = useMemo(() => highlight(model, selection), [model, selection])
@@ -86,23 +109,29 @@ export default function DbmlDiagram({ model, layout }: { model: DbmlModel; layou
     return () => window.removeEventListener('keydown', clear)
   }, [])
 
-  const edges = useMemo(() => {
-    if (!placement) return []
-    // Current positions, so lines follow their tables.
-    const positions = new Map(nodes.flatMap((node) => (node.type === 'table' ? [[node.data.table.name, node.position] as const] : [])))
-    return buildEdges(placement.model, placement.layout, positions, lit)
-  }, [placement, nodes, lit])
+  // Current positions, so lines and group frames follow their tables.
+  const positions = useMemo(() => new Map(nodes.flatMap((node) => (node.type === 'table' ? [[node.data.table.name, node.position] as const] : []))), [nodes])
+  const edges = useMemo(() => (placement ? buildEdges(placement.model, placement.layout, positions, lit) : []), [placement, positions, lit])
+  const groups = useMemo(() => (placement ? buildGroups(placement.model, placement.layout, positions) : []), [placement, positions])
 
   const shown = useMemo(
-    () =>
-      nodes.map((node): DiagramNode => {
+    () => [
+      ...groups,
+      ...nodes.map((node): DiagramNode => {
         if (node.type !== 'table') return node
         const name = node.data.table.name
         const selected = selection?.table === name ? { field: selection.field } : undefined
         return { ...node, data: { ...node.data, selected, dimmed: Boolean(lit && !lit.tables.has(name)), lit: lit?.fields.get(name) } }
       }),
-    [nodes, lit, selection],
+    ],
+    [groups, nodes, lit, selection],
   )
+
+  const saveDrag: OnNodeDrag<DiagramNode> = (_event, _node, dragged) => {
+    const moved = new Map(dragged.map((node) => [node.id, node.position]))
+    const current = nodes.map((node) => ({ id: node.id, position: moved.get(node.id) ?? node.position }))
+    onMove?.(positionChange(current, new Set(moved.keys())))
+  }
 
   const select: NodeMouseHandler<DiagramNode> = (event, node) => {
     if (node.type !== 'table') return setSelection(null)
@@ -124,6 +153,9 @@ export default function DbmlDiagram({ model, layout }: { model: DbmlModel; layou
       onNodesChange={onNodesChange}
       onNodeClick={select}
       onPaneClick={() => setSelection(null)}
+      onNodeDragStop={saveDrag}
+      // A small wobble while clicking is a click, not a move.
+      nodeDragThreshold={3}
       elementsSelectable={false}
       forceColorMode={dark ? 'dark' : 'light'}
       // Two fingers pan and a pinch zooms, as on a map.
@@ -132,7 +164,6 @@ export default function DbmlDiagram({ model, layout }: { model: DbmlModel; layou
       zoomOnDoubleClick={false}
       // The schema is text: the diagram cannot connect or delete anything.
       nodesConnectable={false}
-      nodesDraggable={false}
       deleteKeyCode={null}
       minZoom={0.1}
       fitView

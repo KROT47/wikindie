@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto'
 import fs from 'node:fs/promises'
 import { Worker } from 'node:worker_threads'
 import { parseDbml, type DbmlParseResult } from './dbml.js'
-import { readLayout, type DbmlLayout } from './dbmlLayout.js'
+import { mergeLayout, parseChange, parseLayout, readLayout, serializeLayout, writeLayout, type DbmlLayout } from './dbmlLayout.js'
 import { AppError, notFound } from './errors.js'
 import { safePath } from './files.js'
 
@@ -97,4 +97,27 @@ export async function readDbmlDocument(input: string): Promise<DbmlDocument> {
   }
   const { layout, error } = await readLayout(relativePath)
   return { source, version: sourceVersion(source), generated: hasGeneratedMarker(source), ...cached.result, layout, ...(error ? { layoutError: error } : {}) }
+}
+
+// One save at a time per file: each reads the layout, changes it and writes it back.
+const queues = new Map<string, Promise<unknown>>()
+
+function inTurn<T>(key: string, task: () => Promise<T>) {
+  const run = (queues.get(key) ?? Promise.resolve()).then(task)
+  queues.set(key, run.catch(() => undefined))
+  return run
+}
+
+export async function saveDbmlLayout(input: string, body: unknown) {
+  const change = parseChange(body)
+  const relativePath = dbmlPath(input)
+  return inTurn(relativePath, async () => {
+    const { model, layout, layoutError } = await readDbmlDocument(relativePath)
+    // Cleaning up against a schema that did not parse would drop every position.
+    if (!model) throw new AppError(422, 'The schema has errors, so positions were not saved')
+    if (layoutError) throw new AppError(409, `${layoutError} Positions were not saved.`)
+    const text = serializeLayout(mergeLayout(layout, change, model))
+    await writeLayout(relativePath, text)
+    return parseLayout(text).layout
+  })
 }

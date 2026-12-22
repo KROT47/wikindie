@@ -1,7 +1,8 @@
 import { ListChecks } from 'lucide-react'
-import { useCallback, useEffect, useState } from 'react'
-import { api, type DbmlDocument } from '../../lib/api'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { api, type DbmlDocument, type PositionChange } from '../../lib/api'
 import { pageNameFromPath } from '../../lib/paths'
+import { canWrite, useAuthStore } from '../../lib/store'
 import { useMobileTaskPanel } from '../layout/AppLayout'
 import { Breadcrumbs } from '../layout/Breadcrumbs'
 import { ModeToggle } from '../ui/ModeToggle'
@@ -14,14 +15,47 @@ export function DbmlPage({ path }: { path: string }) {
   const [editing, setEditing] = useState(false)
   const { openTasks } = useMobileTaskPanel()
 
+  const mayWrite = canWrite(useAuthStore((state) => state.role))
+  const [saveError, setSaveError] = useState('')
+  // While positions are being saved, what is on disk lags behind the screen.
+  const saving = useRef(0)
+  const stale = useRef(false)
+
   const load = useCallback(async () => {
     try {
-      setDoc(await api.dbml(path))
+      const next = await api.dbml(path)
+      if (saving.current) {
+        stale.current = true
+        return
+      }
+      // Unchanged content keeps the diagram as it is, without laying it out again.
+      setDoc((current) => (JSON.stringify(current) === JSON.stringify(next) ? current : next))
       setError('')
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load the schema')
     }
   }, [path])
+
+  const savePositions = useCallback(
+    async (change: PositionChange) => {
+      saving.current++
+      try {
+        const { layout } = await api.saveDbmlLayout(path, change)
+        // An older answer would move back tables dragged since.
+        if (saving.current === 1) setDoc((current) => current && { ...current, layout })
+        setSaveError('')
+      } catch (err) {
+        setSaveError(err instanceof Error ? err.message : 'Failed to save positions')
+      } finally {
+        saving.current--
+        if (!saving.current && stale.current) {
+          stale.current = false
+          void load()
+        }
+      }
+    },
+    [path, load],
+  )
 
   useEffect(() => {
     void load()
@@ -66,8 +100,9 @@ export function DbmlPage({ path }: { path: string }) {
         ) : doc.model ? (
           <div className="flex h-full flex-col">
             {doc.layoutError && <p className="border-b border-border bg-card px-4 py-2 text-sm text-warning">{doc.layoutError} Positions are not saved until it is fixed.</p>}
+            {saveError && <p className="border-b border-border bg-card px-4 py-2 text-sm text-danger">{saveError}</p>}
             <div className="min-h-0 flex-1">
-              <DbmlDiagram model={doc.model} layout={doc.layout} />
+              <DbmlDiagram model={doc.model} layout={doc.layout} onMove={mayWrite && !doc.layoutError ? savePositions : undefined} />
             </div>
           </div>
         ) : (
