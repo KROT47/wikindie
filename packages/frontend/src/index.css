@@ -57,16 +57,10 @@
 :root {
   color-scheme: dark;
 
-  /* Code. scripts/check-highlight.mjs checks the contrast. */
-  --code-background: #0e1118;
+  /* Code. The block colors come from the chosen code theme, see `themeChoice.ts`. */
   --code-inline: #2b2b2d;
-  --code-text: #d4d7de;
-  --code-comment: #8b909e;
-  --code-keyword: #e08bb8;
-  --code-string: #8fc38a;
-  --code-number: #e0a35c;
-  --code-function: #e3c878;
-  --code-type: #5fc4b0;
+  --code-background: var(--code-dark-background, #272822);
+  --code-text: var(--code-dark-text, #f8f8f2);
 }
 
 :root:not(.dark) {
@@ -116,15 +110,9 @@
   --color-destructive-foreground: #ffffff;
   --color-ring: #4a58e0;
 
-  --code-background: #ffffff;
   --code-inline: #e9e9e9;
-  --code-text: #24272e;
-  --code-comment: #6b6f7a;
-  --code-keyword: #a3356f;
-  --code-string: #2f7a3b;
-  --code-number: #a05a00;
-  --code-function: #7d5a00;
-  --code-type: #0f766e;
+  --code-background: var(--code-light-background, #ffffff);
+  --code-text: var(--code-light-text, #272822);
 }
 
 html,
@@ -285,13 +273,29 @@ textarea {
 [data-wikindie-editor] .bn-inline-content code {
   background: var(--code-inline);
   border-radius: 0.25rem;
-  color: var(--code-text);
+  color: var(--color-text);
   font-family: var(--font-mono);
   padding: 0.1rem 0.3rem;
 }
 
 .markdown-preview a code {
   color: inherit;
+}
+
+/* A colored piece of code, with the colors of both app themes in its style. */
+.shiki {
+  color: var(--shiki-light);
+  font-style: var(--shiki-light-font-style);
+  font-weight: var(--shiki-light-font-weight);
+  text-decoration: var(--shiki-light-text-decoration);
+  text-underline-offset: 0.2em;
+}
+
+.dark .shiki {
+  color: var(--shiki-dark);
+  font-style: var(--shiki-dark-font-style);
+  font-weight: var(--shiki-dark-font-weight);
+  text-decoration: var(--shiki-dark-text-decoration);
 }
 
 .markdown-preview pre {
@@ -304,6 +308,7 @@ textarea {
 
 .markdown-preview pre code {
   background: transparent;
+  color: var(--code-text);
   padding: 0;
 }
 
@@ -684,6 +689,11 @@ pre.dbml-source {
   font-family: var(--font-mono);
   font-size: 0.875rem;
   line-height: 1.25rem;
+}
+
+.dbml-source-frame {
+  background: var(--code-background);
+  color: var(--code-text);
 }
 
 pre.dbml-source > code {

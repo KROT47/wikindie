@@ -31,12 +31,13 @@
 /* Always visible: a touch screen has no hover to reveal it. */
 [data-wikindie-editor] .bn-block-content[data-content-type="codeBlock"] > div > select {
   left: 1rem;
-  color: var(--color-text-muted);
+  /* Of the code theme, which may be dark in the light app. */
+  color: color-mix(in srgb, var(--code-text) 70%, var(--code-background));
   opacity: 1;
 }
 
 [data-wikindie-editor] .bn-block-content[data-content-type="codeBlock"] > div > select:is(:hover, :focus-visible) {
-  color: var(--color-text);
+  color: var(--code-text);
 }
 
 [data-wikindie-editor] .bn-block-content[data-content-type="codeBlock"] > div > select > option {

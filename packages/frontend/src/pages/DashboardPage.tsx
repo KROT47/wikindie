@@ -2,6 +2,7 @@ import { Copy, KeyRound, Shield, Trash2, UserPlus } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { McpConnectionPanel } from '../components/integrations/McpConnectionPanel'
+import { CodeThemePicker } from '../components/settings/CodeThemePicker'
 import { Button } from '../components/ui/Button'
 import { Input } from '../components/ui/Input'
 import { PasswordInput } from '../components/ui/PasswordInput'
@@ -13,11 +14,11 @@ import { useScrollRestoration } from '../hooks/useScrollRestoration'
 import { useAuthStore, type Role } from '../lib/store'
 
 const allRoles: Role[] = ['admin', 'editor', 'readonly']
-type DashboardTab = 'users' | 'keys' | 'ai' | 'password'
+type DashboardTab = 'users' | 'keys' | 'ai' | 'appearance' | 'password'
 
 function resolveTab(value: string | null, isAdmin: boolean): DashboardTab {
   const defaultTab: DashboardTab = isAdmin ? 'users' : 'ai'
-  const requested = value === 'users' || value === 'keys' || value === 'ai' || value === 'password' ? value : defaultTab
+  const requested = value === 'users' || value === 'keys' || value === 'ai' || value === 'appearance' || value === 'password' ? value : defaultTab
   if (requested === 'users' && !isAdmin) return defaultTab
   return requested
 }
@@ -166,6 +167,7 @@ export function DashboardPage() {
     if (isAdmin) items.push({ id: 'users', label: 'Users' })
     items.push({ id: 'keys', label: 'API Keys' })
     items.push({ id: 'ai', label: 'AI Connection' })
+    items.push({ id: 'appearance', label: 'Appearance' })
     if (!isSso) items.push({ id: 'password', label: 'Change Password' })
     return items
   }, [isAdmin, isSso])
@@ -284,11 +286,11 @@ export function DashboardPage() {
       <div className="mb-6 flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 className="text-2xl font-semibold text-text">Dashboard</h2>
-          <p className="mt-1 max-w-2xl text-sm text-text-muted">Manage your account, API keys, AI connection, and password.</p>
+          <p className="mt-1 max-w-2xl text-sm text-text-muted">Manage your account, API keys, AI connection, appearance, and password.</p>
         </div>
       </div>
 
-      <div className="mb-5 flex gap-2 rounded-md border border-border bg-surface p-1">
+      <div className="mb-5 flex flex-wrap gap-2 rounded-md border border-border bg-surface p-1">
         {tabs.map((item) => (
           <button
             key={item.id}
@@ -305,6 +307,8 @@ export function DashboardPage() {
 
       {tab === 'ai' ? (
         <McpConnectionPanel showHeader={false} />
+      ) : tab === 'appearance' ? (
+        <CodeThemePicker />
       ) : tab === 'password' && !isSso ? (
         <ChangePasswordForm />
       ) : tab === 'users' ? (

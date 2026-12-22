@@ -1,5 +1,5 @@
 import type { ThemedToken } from '@shikijs/types'
-import { memo, useEffect, useState } from 'react'
+import { memo, useEffect, useState, type CSSProperties } from 'react'
 import { resolveLanguage } from '../../lib/highlight/languages'
 
 /** A fenced block. The text shows at once and gets its colors when the grammar arrives. */
@@ -26,14 +26,19 @@ export function CodeBlock({ source, tag }: { source: string; tag: string }) {
   )
 }
 
+const sameStyle = (a: ThemedToken['htmlStyle'] = {}, b: ThemedToken['htmlStyle'] = {}) => {
+  const names = Object.keys(a)
+  return names.length === Object.keys(b).length && names.every((name) => a[name] === b[name])
+}
+
 const sameLine = (a: ThemedToken[], b: ThemedToken[]) =>
-  a.length === b.length && a.every((token, index) => token.content === b[index].content && token.color === b[index].color)
+  a.length === b.length && a.every((token, index) => token.content === b[index].content && sameStyle(token.htmlStyle, b[index].htmlStyle))
 
 // While typing only the changed lines are drawn again.
 const CodeLine = memo(
   ({ line, last }: { line: ThemedToken[]; last: boolean }) => (
     <span>
-      {line.map((token, index) => <span key={index} style={{ color: token.color }}>{token.content}</span>)}
+      {line.map((token, index) => <span key={index} className="shiki" style={token.htmlStyle as CSSProperties}>{token.content}</span>)}
       {last ? '' : '\n'}
     </span>
   ),

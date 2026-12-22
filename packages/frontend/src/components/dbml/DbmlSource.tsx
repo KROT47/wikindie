@@ -82,7 +82,7 @@ export function DbmlSource({ path, doc, active, canEdit, onSaved }: Props) {
         </div>
       ) : null}
 
-      <div className="relative min-h-0 flex-1 overflow-hidden">
+      <div className="dbml-source-frame relative min-h-0 flex-1 overflow-hidden">
         {lines && (
           <pre aria-hidden className="dbml-source pointer-events-none absolute inset-0 overflow-hidden p-4">
             <code ref={colors} className="block w-max">
@@ -93,7 +93,7 @@ export function DbmlSource({ path, doc, active, canEdit, onSaved }: Props) {
         <textarea
           ref={textarea}
           aria-label="DBML source"
-          className={`dbml-source workspace-scroll relative block h-full w-full resize-none bg-transparent p-4 outline-none ${lines ? 'dbml-source-colored' : 'text-text'}`}
+          className={`dbml-source workspace-scroll relative block h-full w-full resize-none bg-transparent p-4 outline-none ${lines ? 'dbml-source-colored' : ''}`}
           value={state.text}
           readOnly={!canEdit || state.generated}
           spellCheck={false}

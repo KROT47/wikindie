@@ -4,9 +4,9 @@ import { LANGUAGES, resolveLanguage } from '../../lib/highlight/languages'
 
 const PLAIN = 'text'
 
-/** What BlockNote needs of Shiki. It loads a grammar by id, but colors by the block's own tag, with the first theme. */
+/** What BlockNote needs of Shiki. It loads a grammar by id, but colors by the block's own tag. */
 export async function createHighlighter() {
-  const { MAX_LENGTH, loadHighlighter, loadLanguage } = await import('../../lib/highlight/highlighter')
+  const { MAX_LENGTH, colorize, loadHighlighter, loadLanguage } = await import('../../lib/highlight/highlighter')
   const shiki = await loadHighlighter()
   // BlockNote asks again until the language is loaded, so one that failed counts as loaded and stays plain.
   const failed = new Set<string>()
@@ -21,10 +21,11 @@ export async function createHighlighter() {
         console.warn(`Could not highlight ${id}:`, error)
       }
     },
-    codeToTokens: (code: string, options: { lang: string; theme: string }) => {
-      const id = resolveLanguage(options.lang)?.id
-      if (!id || failed.has(id) || code.length > MAX_LENGTH) return { tokens: [] }
-      return shiki.codeToTokens(code, { ...options, lang: id })
+    // The adapter lives as long as the page does, so the chosen themes are read on every call.
+    codeToTokens: (code: string, { lang }: { lang: string }) => {
+      const language = resolveLanguage(lang)
+      if (!language || failed.has(language.id) || code.length > MAX_LENGTH) return { tokens: [] }
+      return { tokens: colorize(shiki, code, language) }
     },
   }
   return adapter as unknown as HighlighterGeneric<any, any>

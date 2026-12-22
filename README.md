@@ -111,6 +111,8 @@ Open `http://localhost:5173`. The API runs on `http://localhost:3000` and Vite p
 
 A fenced code block with a language tag is colored in page previews, kanban comments and the editor, in both themes. The editor shows a language picker in the block's corner. Tags already in a file, short ones such as `js` included, are kept as they are; a tag Wikindie does not know, or none at all, leaves the text plain. DBML is supported, in code blocks and in the source view of `.dbml` files. Text over 50,000 characters is not colored.
 
+The **Appearance** tab of the dashboard sets the code theme, one for the dark app theme and one for the light: Monokai (the default), Gruvbox, Dracula, One Dark Pro, GitHub Light, One Light, or Wikindie's own. The choice is kept in the browser.
+
 A new starter workspace includes `Workspace/Code Examples.md`, with blocks in common languages. `npm run dev` also restores it when it is missing, unless `SPACE_DIR` is set.
 
 ## Mermaid diagrams
