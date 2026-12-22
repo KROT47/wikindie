@@ -1,4 +1,4 @@
-import type { TreeNode } from './api'
+import { api, type TreeNode } from './api'
 
 export interface PageDragPayload {
   path: string
@@ -23,9 +23,12 @@ export function getPageDragPayload(dataTransfer: DataTransfer): PageDragPayload 
   try {
     const payload = JSON.parse(raw) as Partial<PageDragPayload>
     if (typeof payload.path !== 'string') return null
-    if (payload.type !== 'page' && payload.type !== 'board') return null
+    if (payload.type !== 'page' && payload.type !== 'board' && payload.type !== 'dbml') return null
     return { path: payload.path, type: payload.type }
   } catch {
     return null
   }
 }
+
+/** Schema files are moved by their own endpoint, with their layout file. */
+export const moveDragged = ({ type, path }: PageDragPayload, newPath: string) => (type === 'dbml' ? api.moveDbml(path, newPath) : api.movePage(path, newPath))

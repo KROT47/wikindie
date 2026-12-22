@@ -252,7 +252,8 @@ export async function request<T>(path: string, init: RequestInit = {}): Promise<
 
   if (!res.ok) {
     const body = await res.json().catch(() => ({ error: res.statusText }))
-    throw new Error(body.error ?? 'Request failed')
+    // The status tells a conflict or a refusal apart from other failures.
+    throw Object.assign(new Error(body.error ?? 'Request failed'), { status: res.status })
   }
   return res.json() as Promise<T>
 }
@@ -283,6 +284,11 @@ export const api = {
   users: () => request<{ users: { username: string }[] }>('/api/users'),
   page: (path: string) => request<PageBundle>(`/api/page/${encodePath(path)}`),
   dbml: (path: string) => request<DbmlDocument>(`/api/dbml/${encodePath(path)}`),
+  saveDbml: (path: string, source: string, baseVersion: string) =>
+    request<DbmlDocument>(`/api/dbml/${encodePath(path)}`, { method: 'PUT', body: JSON.stringify({ source, baseVersion }) }),
+  moveDbml: (path: string, newPath: string) =>
+    request<{ path: string }>(`/api/dbml/${encodePath(path)}/move`, { method: 'PATCH', body: JSON.stringify({ newPath }) }),
+  removeDbml: (path: string) => request<{ ok: true }>(`/api/dbml/${encodePath(path)}`, { method: 'DELETE' }),
   saveDbmlLayout: (path: string, change: PositionChange) =>
     request<{ layout: DbmlLayout }>(`/api/dbml-layout/${encodePath(path)}`, { method: 'PUT', body: JSON.stringify(change) }),
   taskOverview: (path: string) => request<TaskOverview>(`/api/page/${encodePath(path)}/tasks`),

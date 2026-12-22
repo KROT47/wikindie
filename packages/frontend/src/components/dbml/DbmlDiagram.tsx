@@ -157,6 +157,8 @@ export default function DbmlDiagram({ model, layout, onMove }: Props) {
       // A small wobble while clicking is a click, not a move.
       nodeDragThreshold={3}
       elementsSelectable={false}
+      nodesFocusable={false}
+      edgesFocusable={false}
       forceColorMode={dark ? 'dark' : 'light'}
       // Two fingers pan and a pinch zooms, as on a map.
       panOnScroll

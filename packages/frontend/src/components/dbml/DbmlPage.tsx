@@ -8,11 +8,14 @@ import { Breadcrumbs } from '../layout/Breadcrumbs'
 import { ModeToggle } from '../ui/ModeToggle'
 import { Spinner } from '../ui/Spinner'
 import DbmlDiagram from './DbmlDiagram'
+import { DbmlSource } from './DbmlSource'
 
 export function DbmlPage({ path }: { path: string }) {
   const [doc, setDoc] = useState<DbmlDocument | null>(null)
   const [error, setError] = useState('')
   const [editing, setEditing] = useState(false)
+  // Once opened, the editor stays mounted so that unsaved text survives a look at the diagram.
+  const [opened, setOpened] = useState(false)
   const { openTasks } = useMobileTaskPanel()
 
   const mayWrite = canWrite(useAuthStore((state) => state.role))
@@ -21,9 +24,14 @@ export function DbmlPage({ path }: { path: string }) {
   const saving = useRef(0)
   const stale = useRef(false)
 
+  // Counts text saves, so that a slower read cannot bring back what was replaced.
+  const revision = useRef(0)
+
   const load = useCallback(async () => {
+    const started = revision.current
     try {
       const next = await api.dbml(path)
+      if (started !== revision.current) return
       if (saving.current) {
         stale.current = true
         return
@@ -57,6 +65,11 @@ export function DbmlPage({ path }: { path: string }) {
     [path, load],
   )
 
+  const onTextSaved = useCallback((saved: DbmlDocument) => {
+    revision.current++
+    setDoc(saved)
+  }, [])
+
   useEffect(() => {
     void load()
   }, [load])
@@ -77,7 +90,7 @@ export function DbmlPage({ path }: { path: string }) {
         <Breadcrumbs path={path} title={pageNameFromPath(path)} />
         <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
           {doc?.generated && <span className="rounded-full border border-border bg-card px-2.5 py-1 text-xs text-text-muted">Generated</span>}
-          <ModeToggle editing={editing} onEdit={() => setEditing(true)} onPreview={() => setEditing(false)} />
+          <ModeToggle editing={editing} onEdit={() => { setEditing(true); setOpened(true) }} onPreview={() => setEditing(false)} />
           <button
             className="grid size-9 shrink-0 place-items-center rounded-md text-text-muted transition hover:bg-accent/10 hover:text-text xl:hidden"
             onClick={openTasks}
@@ -91,12 +104,15 @@ export function DbmlPage({ path }: { path: string }) {
       </header>
 
       <div className="min-h-0 flex-1 overflow-hidden bg-content">
-        {error ? (
+        {doc && opened && (
+          <div className="h-full" hidden={!editing}>
+            <DbmlSource path={path} doc={doc} active={editing} canEdit={mayWrite} onSaved={onTextSaved} />
+          </div>
+        )}
+        {editing && doc ? null : error ? (
           <div className="p-8 text-danger">{error}</div>
         ) : !doc ? (
           <div className="p-8"><Spinner /></div>
-        ) : editing ? (
-          <pre className="workspace-scroll h-full overflow-auto p-4 font-mono text-sm leading-5 text-text">{doc.source}</pre>
         ) : doc.model ? (
           <div className="flex h-full flex-col">
             {doc.layoutError && <p className="border-b border-border bg-card px-4 py-2 text-sm text-warning">{doc.layoutError} Positions are not saved until it is fixed.</p>}

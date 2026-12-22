@@ -249,7 +249,7 @@ function pageParent(pagePath: string) {
   return parts.join('/')
 }
 
-async function ensureMoveTargetParent(parentPath: string) {
+export async function ensureMoveTargetParent(parentPath: string) {
   const normalized = normalizePagePath(parentPath)
   if (!normalized) return
   const indexPath = pageToIndexPath(normalized)

@@ -3,7 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { api, type TreeNode } from '../../lib/api'
 import { setDragPreview } from '../../lib/dragPreview'
-import { getPageDragPayload, hasPageDragPayload, setPageDragPayload, type PageDragPayload } from '../../lib/pageDrag'
+import { getPageDragPayload, hasPageDragPayload, moveDragged, setPageDragPayload, type PageDragPayload } from '../../lib/pageDrag'
 import { canonicalPagePath, nodeIcon, pageUrl, pagePathFromLocation } from '../../lib/paths'
 import { canDelete, canWrite, useAuthStore } from '../../lib/store'
 import { ActionMenu, ActionMenuItem } from '../ui/ActionMenu'
@@ -89,7 +89,10 @@ export function TreeItem({
   const mayDelete = canDelete(role)
   // Schema files have no frontmatter, so they take no order and hold no pages.
   const isSchema = node.type === 'dbml'
-  const mayChange = mayWrite && !isSchema
+  // An `@generated` schema belongs to its generator: no rename, move or delete.
+  const mayMove = mayWrite && !node.generated
+  const mayRemove = mayDelete && !node.generated
+  const move = (from: string, to: string) => moveDragged({ type: node.type, path: from }, to)
 
   const cancelRename = useCallback(() => {
     setRenameValue(node.title)
@@ -119,20 +122,22 @@ export function TreeItem({
       cancelRename()
       return
     }
-    const newBasename = clean.replaceAll('/', '-').replaceAll('\\', '-')
+    let newBasename = clean.replaceAll('/', '-').replaceAll('\\', '-')
+    // A schema keeps its extension, whatever was typed.
+    if (isSchema) newBasename = `${newBasename.replace(/\.dbml$/i, '')}.dbml`
     const newPath = joinPath(dirname(node.path), newBasename)
     const pathChanged = newPath !== node.path
     const currentPath = pagePathFromLocation(location.pathname)
     const isCurrentOrAncestor = currentPath === node.path || currentPath.startsWith(`${node.path}/`)
-    if (pathChanged) await api.movePage(node.path, newPath)
-    await api.patchPageMeta(newPath, { title: clean })
+    if (pathChanged) await move(node.path, newPath)
+    if (!isSchema) await api.patchPageMeta(newPath, { title: clean })
     await onRefresh()
     if (pathChanged && isCurrentOrAncestor) {
       const remappedPath = currentPath === node.path ? newPath : `${newPath}${currentPath.slice(node.path.length)}`
       navigate(pageUrl(remappedPath))
     }
     setRenaming(false)
-  }, [cancelRename, location.pathname, mayWrite, navigate, node.path, onRefresh, renameValue])
+  }, [cancelRename, isSchema, location.pathname, mayWrite, navigate, node.path, node.type, onRefresh, renameValue])
 
   useEffect(() => {
     if (!renaming) setRenameValue(node.title)
@@ -182,17 +187,24 @@ export function TreeItem({
       setMoving(false)
       return
     }
-    await api.movePage(node.path, newPath)
+    await move(node.path, newPath)
     await onRefresh()
     navigate(pageUrl(newPath))
     setMoving(false)
   }
 
   const remove = async () => {
-    if (!mayDelete) return
-    await api.removePage(node.path)
+    if (!mayRemove) return
+    if (!isSchema) {
+      await api.removePage(node.path)
+      await onRefresh()
+      navigate('/page/Home')
+      return
+    }
+    const viewing = pagePathFromLocation(location.pathname) === node.path
+    await api.removeDbml(node.path)
     await onRefresh()
-    navigate('/page/Home')
+    if (viewing) navigate(pageUrl(dirname(node.path) || 'Workspace'))
   }
 
   const patchSiblingOrder = async (orderedPaths: string[]) => {
@@ -211,8 +223,9 @@ export function TreeItem({
     orderedPaths.splice(mode === 'before' ? targetIndex : targetIndex + 1, 0, newPath)
 
     const followingMovedPage = newPath !== payload.path && pagePathFromLocation(location.pathname) === payload.path
-    if (newPath !== payload.path) await api.movePage(payload.path, newPath)
-    await patchSiblingOrder(orderedPaths)
+    if (newPath !== payload.path) await moveDragged(payload, newPath)
+    // A schema only changes folders: it has no frontmatter to hold an order.
+    if (payload.type !== 'dbml') await patchSiblingOrder(orderedPaths)
     await onRefresh()
     if (followingMovedPage) navigate(pageUrl(newPath))
   }
@@ -227,7 +240,7 @@ export function TreeItem({
   }
 
   const startPageDrag = (event: React.DragEvent) => {
-    if (!mayChange || node.type === 'dbml') return
+    if (!mayMove) return
     event.stopPropagation()
     setPageDragPayload(event.dataTransfer, { path: node.path, type: node.type })
     setDragPreview(event.dataTransfer, 'Move page', node.title)
@@ -256,7 +269,7 @@ export function TreeItem({
     }
     if (!validMove(payload, node.path)) return
     const newPath = joinPath(node.path, basename(payload.path))
-    await api.movePage(payload.path, newPath)
+    await moveDragged(payload, newPath)
     await onRefresh()
     setOpen(true)
     navigate(pageUrl(newPath))
@@ -361,14 +374,14 @@ export function TreeItem({
         ) : (
           <NavLink
             className={
-              `flex min-w-0 flex-1 items-center gap-1.5 rounded-md py-1 pl-1 pr-2 text-sm leading-tight ${mayChange ? 'cursor-grab active:cursor-grabbing' : ''} ${collapsed ? 'lg:justify-center lg:px-0' : ''} ${
+              `flex min-w-0 flex-1 items-center gap-1.5 rounded-md py-1 pl-1 pr-2 text-sm leading-tight ${mayMove ? 'cursor-grab active:cursor-grabbing' : ''} ${collapsed ? 'lg:justify-center lg:px-0' : ''} ${
                 isActive ? 'text-text' : 'text-text-muted'
               }`
             }
             to={pageUrl(node.path)}
             title={node.title}
-            draggable={mayChange}
-            onDragStart={mayChange ? startPageDrag : undefined}
+            draggable={mayMove}
+            onDragStart={mayMove ? startPageDrag : undefined}
             onDragEnd={endPageDrag}
             onPointerDown={(event) => {
               if (event.button !== 0 || event.detail > 1) return
@@ -391,7 +404,7 @@ export function TreeItem({
           </NavLink>
         )}
 
-        {!isSchema && (mayWrite || mayDelete) && (
+        {!node.generated && (mayWrite || mayDelete) && (
           <ActionMenu
             align="start"
             buttonClassName={`mr-0.5 grid size-7 place-items-center rounded-md text-text-muted opacity-100 hover:bg-accent/15 hover:text-text focus-visible:opacity-100 group-focus-within:opacity-100 lg:opacity-0 lg:group-hover:opacity-100 ${collapsed ? 'lg:hidden' : ''}`}
@@ -407,12 +420,16 @@ export function TreeItem({
                     <ActionMenuItem onSelect={() => { startRename(); close() }}>
                       <Pencil size={15} /> Rename
                     </ActionMenuItem>
-                    <ActionMenuItem onSelect={() => { setCreating('page'); setCreateValue(''); setOpen(true); close() }}>
-                      <PageIcon icon="page" /> New page
-                    </ActionMenuItem>
-                    <ActionMenuItem onSelect={() => { setCreating('board'); setCreateValue(''); setOpen(true); close() }}>
-                      <PageIcon icon="board" /> New board
-                    </ActionMenuItem>
+                    {!isSchema && (
+                      <>
+                        <ActionMenuItem onSelect={() => { setCreating('page'); setCreateValue(''); setOpen(true); close() }}>
+                          <PageIcon icon="page" /> New page
+                        </ActionMenuItem>
+                        <ActionMenuItem onSelect={() => { setCreating('board'); setCreateValue(''); setOpen(true); close() }}>
+                          <PageIcon icon="board" /> New board
+                        </ActionMenuItem>
+                      </>
+                    )}
                     <ActionMenuItem onSelect={() => { setMoving(true); close() }}>
                       <PageIcon icon="folder" /> Move to...
                     </ActionMenuItem>

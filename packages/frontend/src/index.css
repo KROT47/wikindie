@@ -585,3 +585,10 @@ body.wikindie-resizing * {
     animation: none;
   }
 }
+
+/* A class of its own: the `font: inherit` rule for textareas above beats utilities. */
+textarea.dbml-source {
+  font-family: var(--font-mono);
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+}

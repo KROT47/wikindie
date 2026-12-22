@@ -4,9 +4,9 @@ import { createHash } from 'node:crypto'
 import fs from 'node:fs/promises'
 import { Worker } from 'node:worker_threads'
 import { parseDbml, type DbmlParseResult } from './dbml.js'
-import { mergeLayout, parseChange, parseLayout, readLayout, serializeLayout, writeLayout, type DbmlLayout } from './dbmlLayout.js'
+import { layoutPath, mergeLayout, parseChange, parseLayout, readLayout, serializeLayout, writeLayout, type DbmlLayout } from './dbmlLayout.js'
 import { AppError, notFound } from './errors.js'
-import { safePath } from './files.js'
+import { deleteItem, ensureMoveTargetParent, moveItem, safePath } from './files.js'
 
 export const GENERATED_MARKER = '@generated'
 
@@ -119,5 +119,74 @@ export async function saveDbmlLayout(input: string, body: unknown) {
     const text = serializeLayout(mergeLayout(layout, change, model))
     await writeLayout(relativePath, text)
     return parseLayout(text).layout
+  })
+}
+
+/** Only tools outside Wikindie may protect a file, so typed markers lose their `@`. */
+const withoutMarker = (source: string) => source.replace(/@+(?=generated)/g, '')
+
+/** Reads the file on disk: what the client sent says nothing about protection. */
+async function readEditable(relativePath: string) {
+  const source = await readDbmlSource(relativePath)
+  if (hasGeneratedMarker(source)) throw new AppError(403, 'This file is @generated, so it cannot be changed here')
+  return source
+}
+
+export async function writeDbmlDocument(input: string, body: unknown) {
+  const { source, baseVersion } = (body ?? {}) as { source?: unknown; baseVersion?: unknown }
+  if (typeof source !== 'string' || typeof baseVersion !== 'string') throw new AppError(400, 'Expected source and baseVersion')
+  const relativePath = dbmlPath(input)
+  await inTurn(relativePath, async () => {
+    const current = await readEditable(relativePath)
+    if (sourceVersion(current) !== baseVersion) throw new AppError(409, 'The file changed on disk')
+    await fs.writeFile(safePath(relativePath), withoutMarker(source), 'utf8')
+    // Two quick saves can leave the same size and modification time.
+    parsed.delete(relativePath)
+  })
+  return readDbmlDocument(relativePath)
+}
+
+const statOrNothing = (relativePath: string) =>
+  fs.stat(safePath(relativePath)).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return undefined
+    throw error
+  })
+
+/** Taken by another file. A case-only rename finds itself, which is not taken. */
+async function isTaken(target: string, source: string) {
+  const [there, here] = await Promise.all([statOrNothing(target), statOrNothing(source)])
+  return Boolean(there && !(here && there.ino === here.ino && there.dev === here.dev))
+}
+
+const folderOf = (relativePath: string) => relativePath.split('/').slice(0, -1).join('/')
+
+export async function moveDbml(input: string, newInput: string) {
+  const from = dbmlPath(input)
+  const to = dbmlPath(newInput)
+  await inTurn(from, async () => {
+    await readEditable(from)
+    if (from === to) return
+    if ((await isTaken(to, from)) || (await isTaken(layoutPath(to), layoutPath(from)))) throw new AppError(409, 'A file with that name already exists')
+    const folder = folderOf(to)
+    if (folder && folder !== folderOf(from)) {
+      // A folder without a page of its own is a fine home for a schema.
+      await ensureMoveTargetParent(folder).catch(async (error) => {
+        if (!(await statOrNothing(folder))?.isDirectory()) throw error
+      })
+    }
+    await moveItem(from, to)
+    if (await statOrNothing(layoutPath(from))) await moveItem(layoutPath(from), layoutPath(to))
+    parsed.delete(from)
+  })
+  return to
+}
+
+export async function deleteDbml(input: string) {
+  const relativePath = dbmlPath(input)
+  await inTurn(relativePath, async () => {
+    await readEditable(relativePath)
+    await deleteItem(relativePath)
+    await deleteItem(layoutPath(relativePath))
+    parsed.delete(relativePath)
   })
 }

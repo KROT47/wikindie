@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import logoUrl from '../../assets/wikindie_logo.png'
 import { api } from '../../lib/api'
-import { getPageDragPayload, hasPageDragPayload } from '../../lib/pageDrag'
+import { getPageDragPayload, hasPageDragPayload, moveDragged } from '../../lib/pageDrag'
 import { canonicalPagePath, findTreeNode, pagePathFromLocation, pageUrl } from '../../lib/paths'
 import { canWrite, useAuthStore, useFilesStore } from '../../lib/store'
 import { appVersion, githubUrl } from '../../lib/version'
@@ -166,7 +166,7 @@ export function Sidebar({
     if (!payload) return
     const newPath = payload.path.split('/').pop() ?? payload.path
     if (newPath === payload.path) return
-    await api.movePage(payload.path, newPath)
+    await moveDragged(payload, newPath)
     await refreshTree()
     navigate(pageUrl(newPath))
   }
