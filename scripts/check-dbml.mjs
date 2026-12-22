@@ -24,6 +24,8 @@ const tree = await import('../packages/backend/src/lib/tree.ts')
 const dbmlLayout = await import('../packages/backend/src/lib/dbmlLayout.ts')
 const geometry = await import('../packages/frontend/src/components/dbml/geometry.ts')
 const arrangement = await import('../packages/frontend/src/components/dbml/layout.ts')
+const routing = await import('../packages/frontend/src/components/dbml/routing.ts')
+const { highlight } = await import('../packages/frontend/src/components/dbml/selection.ts')
 
 const fixture = await fs.readFile(path.join(root, 'scripts/fixtures/schema.dbml'), 'utf8')
 
@@ -203,6 +205,70 @@ describe('reading files', () => {
   })
 })
 
+describe('relation lines', () => {
+  let model
+  before(async () => {
+    model = (await dbml.parseDbml(fixture)).model
+  })
+  const refBetween = (from, to) => model.refs.find((ref) => ref.from.table === from && ref.to.table === to)
+
+  test('are keyed as dddbml keys them, in the order the ends are written', () => {
+    assert.equal(refBetween('billing.invoices', 'billing.lines').key, 'billing.lines::tenant,number|billing.invoices::tenant,number')
+    assert.equal(refBetween('public.users', 'public.Profile').key, 'public.Profile::userId|public.users::id')
+    assert.equal(refBetween('public.users', 'billing.invoices').key, 'public.users::id|billing.invoices::owner')
+  })
+
+  const end = (x, y, rowY) => ({ rect: { x, y, width: 240, height: 100 }, rowY })
+  const orthogonal = (points) => points.slice(1).every((point, index) => point.x === points[index].x || point.y === points[index].y)
+
+  test('run at right angles between the sides that face each other', () => {
+    const right = routing.route(end(0, 0, 40), end(400, 200, 260))
+    assert.deepEqual([right.sourceSide, right.targetSide], ['right', 'left'])
+    assert.deepEqual(right.points[0], { x: 240, y: 40 })
+    assert.deepEqual(right.points.at(-1), { x: 400, y: 260 })
+    assert.ok(orthogonal(right.points))
+    const left = routing.route(end(400, 0, 40), end(0, 0, 40))
+    assert.deepEqual([left.sourceSide, left.targetSide], ['left', 'right'])
+  })
+
+  test('go around on one side when the tables are stacked, and loop for a self reference', () => {
+    const stacked = routing.route(end(0, 0, 40), end(60, 300, 340))
+    assert.deepEqual([stacked.sourceSide, stacked.targetSide], ['right', 'right'])
+    assert.equal(Math.max(...stacked.points.map((point) => point.x)), 324)
+    assert.ok(orthogonal(stacked.points))
+    const own = routing.route(end(0, 0, 40), end(0, 0, 60), undefined, true)
+    assert.deepEqual([own.sourceSide, own.targetSide], ['right', 'right'])
+    assert.equal(Math.max(...own.points.map((point) => point.x)), 264)
+  })
+
+  test('follow the bends and sides saved in the layout file', () => {
+    const saved = { waypoints: [{ x: 300, y: 500 }, { x: 350, y: 500 }] }
+    const bent = routing.route(end(0, 0, 40), end(400, 200, 260), saved)
+    assert.ok(orthogonal(bent.points))
+    const xy = bent.points.map((point) => `${point.x},${point.y}`)
+    assert.ok(xy.indexOf('300,500') > 0 && xy.indexOf('300,500') < xy.indexOf('350,500'))
+    const forced = routing.route(end(0, 0, 40), end(400, 0, 40), { sourceSide: 'left' })
+    assert.equal(forced.sourceSide, 'left')
+    assert.match(routing.roundedPath(bent.points), /^M240,40 .*L400,260$/)
+  })
+
+  test('a selection lights the relations of a table, or of one foreign key', () => {
+    assert.equal(highlight(model, null), null)
+    const users = highlight(model, { table: 'public.users' })
+    assert.equal(users.refs.size, 2)
+    assert.deepEqual([...users.tables].sort(), ['billing.invoices', 'public.Profile', 'public.users'])
+
+    const composite = highlight(model, { table: 'billing.lines', field: 'number' })
+    assert.equal(composite.refs.size, 1)
+    assert.deepEqual([...composite.fields.get('billing.lines')], ['tenant', 'number'])
+    assert.deepEqual([...composite.fields.get('billing.invoices')], ['tenant', 'number'])
+
+    // A field with no relation of its own stands for its table.
+    assert.equal(highlight(model, { table: 'public.users', field: 'id' }).refs.size, 2)
+    assert.deepEqual([...highlight(model, { table: 'billing.lines', field: 'label' }).tables].sort(), ['billing.invoices', 'billing.lines'])
+  })
+})
+
 describe('large schemas', () => {
   test('are parsed without blocking the server', async () => {
     const fields = Array.from({ length: 12 }, (_, i) => `  field_${i} varchar [not null, note: 'n']\n`).join('')
@@ -298,6 +364,8 @@ describe('diagram layout', () => {
     assertClear(positions)
     assert.ok(positions.tables['public.users'].x < positions.tables['billing.invoices'].x)
     assert.ok(positions.tables['billing.invoices'].x < positions.tables['billing.lines'].x)
+    // Room for a line and its markers, inside a group too.
+    assert.ok(positions.tables['billing.lines'].x - positions.tables['billing.invoices'].x - geometry.TABLE_WIDTH >= 80)
     assert.deepEqual(await arrangement.arrange(model, {}, {}), positions)
   })
 

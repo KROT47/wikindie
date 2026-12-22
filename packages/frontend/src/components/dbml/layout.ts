@@ -12,6 +12,13 @@ export interface Placement {
 
 const GAP = 40
 
+/** Set on the root and on every group: ELK does not pass spacing down to children. */
+const SPACING = {
+  'elk.spacing.nodeNode': `${GAP}`,
+  // Room between columns of tables for lines and their cardinality markers.
+  'elk.layered.spacing.nodeNodeBetweenLayers': `${GAP * 2}`,
+}
+
 function tableNode(table: DbmlTable): ElkNode {
   // A port on each side of every row, so lines are ordered by the fields they join.
   const ports = table.fields.flatMap((field, index) =>
@@ -35,7 +42,7 @@ async function autoArrange(model: DbmlModel) {
     const members = model.tables.filter((table) => table.group === group.name)
     for (const table of members) grouped.add(table.name)
     const padding = `[top=${GROUP_PADDING.top},left=${GROUP_PADDING.side},bottom=${GROUP_PADDING.side},right=${GROUP_PADDING.side}]`
-    return { id: JSON.stringify(['group', group.name]), children: members.map(tableNode), layoutOptions: { 'elk.padding': padding } }
+    return { id: JSON.stringify(['group', group.name]), children: members.map(tableNode), layoutOptions: { ...SPACING, 'elk.padding': padding } }
   })
 
   const graph = await new ELK().layout({
@@ -46,9 +53,8 @@ async function autoArrange(model: DbmlModel) {
       'elk.direction': 'RIGHT',
       'elk.hierarchyHandling': 'INCLUDE_CHILDREN',
       'elk.aspectRatio': '1.6',
-      'elk.spacing.nodeNode': `${GAP}`,
       'elk.spacing.componentComponent': `${GAP * 2}`,
-      'elk.layered.spacing.nodeNodeBetweenLayers': `${GAP * 2}`,
+      ...SPACING,
       'elk.layered.nodePlacement.strategy': 'NETWORK_SIMPLEX',
       'elk.layered.considerModelOrder.strategy': 'NODES_AND_EDGES',
     },

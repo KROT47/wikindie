@@ -63,6 +63,8 @@ export interface DbmlRefEnd {
 
 export interface DbmlRef {
   id: string
+  /** How the dddbml layout file names this relation: both ends in the order written. */
+  key: string
   /** The referenced (primary key) side. */
   from: DbmlRefEnd
   /** The referencing (foreign key) side. */
@@ -199,8 +201,10 @@ function toModel(database: any): DbmlModel {
           if (to.fields.includes(field.name)) field.fk = true
         }
       }
+      const endKey = (end: DbmlRefEnd) => `${end.table}::${end.fields.join(',')}`
       return compact({
         id: `${from.table}(${from.fields.join(',')})>${to.table}(${to.fields.join(',')})`,
+        key: `${endKey(first)}|${endKey(second)}`,
         from,
         to,
         name: ref.name,

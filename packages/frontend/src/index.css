@@ -562,3 +562,26 @@ body.wikindie-resizing * {
 .react-flow__node-group-frame:hover {
   z-index: -1 !important;
 }
+
+.react-flow__edge.dbml-dim {
+  opacity: 0.12;
+}
+
+/* Dashes run from the primary key to the foreign key. */
+.react-flow__edge.dbml-flow .react-flow__edge-path {
+  stroke-dasharray: 6 4;
+  animation: dbml-flow 0.5s linear infinite;
+}
+
+@keyframes dbml-flow {
+  to {
+    stroke-dashoffset: -10;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .react-flow__edge.dbml-flow .react-flow__edge-path {
+    stroke-dasharray: none;
+    animation: none;
+  }
+}

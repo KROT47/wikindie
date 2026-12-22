@@ -1,11 +1,24 @@
-import type { Node, NodeProps } from '@xyflow/react'
+import { Handle, Position, type Node, type NodeProps } from '@xyflow/react'
 import { StickyNote } from 'lucide-react'
 import { memo, useState } from 'react'
 import type { DbmlEnum, DbmlField, DbmlTable } from '../../lib/api'
 import { textOn } from './colors'
 import { BORDER_BOTTOM, BORDER_TOP, HEADER_HEIGHT, ROW_HEIGHT, ROWS_PADDING, TABLE_WIDTH } from './geometry'
 
-export type TableNodeType = Node<{ table: DbmlTable; color?: string; enums: DbmlEnum[] }, 'table'>
+export type TableNodeType = Node<
+  {
+    table: DbmlTable
+    color?: string
+    enums: DbmlEnum[]
+    /** Outside the current selection. */
+    dimmed?: boolean
+    /** Fields on a lit relation. */
+    lit?: Set<string>
+    /** The clicked table or row. */
+    selected?: { field?: string }
+  },
+  'table'
+>
 
 /** `public.` is the default schema, so it is left out of names. */
 export const shortName = (name: string) => name.replace(/^public\./, '')
@@ -65,14 +78,14 @@ function TableDetails({ table }: { table: DbmlTable }) {
 }
 
 function TableNode({ data }: NodeProps<TableNodeType>) {
-  const { table, color, enums } = data
+  const { table, color, enums, dimmed, lit, selected } = data
   // The hovered row, or -1 for the header.
   const [hovered, setHovered] = useState<number | null>(null)
   const field = hovered === null || hovered < 0 ? undefined : table.fields[hovered]
 
   return (
     <div
-      className="relative rounded-md border-x border-border bg-card text-text shadow-md"
+      className={`relative cursor-pointer rounded-md border-x border-border bg-card text-text shadow-md transition-opacity ${dimmed ? 'opacity-30' : ''} ${selected ? 'ring-2 ring-accent' : ''}`}
       style={{ width: TABLE_WIDTH, borderTop: `${BORDER_TOP}px solid ${color ?? 'var(--color-accent)'}`, borderBottom: `${BORDER_BOTTOM}px solid var(--color-border)` }}
       onMouseLeave={() => setHovered(null)}
     >
@@ -87,7 +100,13 @@ function TableNode({ data }: NodeProps<TableNodeType>) {
 
       <div style={{ paddingBlock: ROWS_PADDING / 2 }}>
         {table.fields.map((item, index) => (
-          <div key={item.name} className="flex items-center gap-1 px-2 text-[11px] hover:bg-surface-hover" style={{ height: ROW_HEIGHT }} onMouseEnter={() => setHovered(index)}>
+          <div
+            key={item.name}
+            data-field={item.name}
+            className={`flex items-center gap-1 px-2 text-[11px] ${lit?.has(item.name) ? 'bg-accent/20' : 'hover:bg-surface-hover'} ${selected?.field === item.name ? 'font-semibold text-text-heading' : ''}`}
+            style={{ height: ROW_HEIGHT }}
+            onMouseEnter={() => setHovered(index)}
+          >
             <span className={`min-w-0 flex-1 truncate ${item.pk ? 'font-semibold' : ''}`}>{item.name}</span>
             <span className="max-w-24 shrink-0 truncate font-mono text-[10px] text-text-muted">{item.type}</span>
             {item.pk && <Badge title="Primary key">PK</Badge>}
@@ -98,6 +117,10 @@ function TableNode({ data }: NodeProps<TableNodeType>) {
           </div>
         ))}
       </div>
+
+      {/* React Flow needs handles to draw edges; the lines are routed from table positions. */}
+      <Handle type="source" position={Position.Right} isConnectable={false} className="invisible" />
+      <Handle type="target" position={Position.Left} isConnectable={false} className="invisible" />
 
       {hovered !== null && (
         <div
