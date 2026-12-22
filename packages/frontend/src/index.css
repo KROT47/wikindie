@@ -621,22 +621,37 @@ body.wikindie-resizing * {
   opacity: 0.12;
 }
 
-/* Dashes run from the primary key to the foreign key. */
+/* Comets run from the primary key to the foreign key, over a line that is
+   fainter so that they stand out. */
 .react-flow__edge.dbml-flow .react-flow__edge-path {
-  stroke-dasharray: 6 4;
-  animation: dbml-flow 0.5s linear infinite;
+  stroke-opacity: 0.6;
 }
 
-@keyframes dbml-flow {
+.dbml-comets {
+  pointer-events: none;
+}
+
+.dbml-comets path {
+  animation: dbml-comet 0.68s linear infinite;
+}
+
+@keyframes dbml-comet {
+  from {
+    stroke-dashoffset: var(--comet-from);
+  }
+
   to {
-    stroke-dashoffset: -10;
+    stroke-dashoffset: var(--comet-to);
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .react-flow__edge.dbml-flow .react-flow__edge-path {
-    stroke-dasharray: none;
-    animation: none;
+    stroke-opacity: 1;
+  }
+
+  .dbml-comets {
+    display: none;
   }
 }
 

@@ -1,6 +1,6 @@
 {
   "name": "wikindie",
-  "version": "0.7.24",
+  "version": "0.7.25",
   "description": "Filesystem-backed wiki for notes, docs, and lightweight planning.",
   "license": "MIT",
   "private": true,
