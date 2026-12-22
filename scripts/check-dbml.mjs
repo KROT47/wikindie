@@ -26,7 +26,8 @@ const geometry = await import('../packages/frontend/src/components/dbml/geometry
 const arrangement = await import('../packages/frontend/src/components/dbml/layout.ts')
 const routing = await import('../packages/frontend/src/components/dbml/routing.ts')
 const { highlight } = await import('../packages/frontend/src/components/dbml/selection.ts')
-const { positionChange } = await import('../packages/frontend/src/components/dbml/positions.ts')
+const { allPositions, positionChange } = await import('../packages/frontend/src/components/dbml/positions.ts')
+const { viewModel } = await import('../packages/frontend/src/components/dbml/views.ts')
 const { createDraft } = await import('../packages/frontend/src/components/dbml/draft.ts')
 
 const fixture = await fs.readFile(path.join(root, 'scripts/fixtures/schema.dbml'), 'utf8')
@@ -398,6 +399,31 @@ describe('saving positions', () => {
     assert.deepEqual(positionChange(nodes, new Set(['table:public.a'])), {
       moved: { tables: { 'public.a': { x: 1, y: 2 } }, notes: {} },
       placed: { tables: { 'public.b': { x: 3, y: 4 } }, notes: { todo: { x: 5, y: 6 } } },
+    })
+  })
+})
+
+describe('diagram views', () => {
+  test('show only their tables, with the groups and relations among them', async () => {
+    const { model } = await dbml.parseDbml(fixture)
+    const names = (items) => items.map((item) => item.name)
+    const money = viewModel(model, 'money')
+    assert.deepEqual(names(money.tables), ['billing.invoices', 'billing.lines'])
+    assert.deepEqual(money.groups.map((group) => [group.name, group.tables]), [['billing', ['billing.invoices', 'billing.lines']]])
+    assert.deepEqual(money.refs.map((ref) => ref.to.table), ['billing.lines'])
+    assert.deepEqual(money.notes, [])
+    const people = viewModel(model, 'people')
+    assert.deepEqual([names(people.tables), names(people.notes), people.groups.length, people.refs.length], [['public.users', 'public.Profile'], ['todo'], 0, 1])
+    assert.equal(viewModel(model, null), model)
+    assert.equal(viewModel(model, 'deleted since'), model)
+  })
+
+  test('a drag inside a view still records where the hidden tables are', () => {
+    const placement = { tables: { 'public.a': { x: 1, y: 1 }, 'public.hidden': { x: 9, y: 9 } }, notes: { todo: { x: 2, y: 2 } } }
+    const shown = [{ id: 'table:public.a', position: { x: 50, y: 60 } }]
+    assert.deepEqual(positionChange(allPositions(placement, shown), new Set(['table:public.a'])), {
+      moved: { tables: { 'public.a': { x: 50, y: 60 } }, notes: {} },
+      placed: { tables: { 'public.hidden': { x: 9, y: 9 } }, notes: { todo: { x: 2, y: 2 } } },
     })
   })
 })

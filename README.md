@@ -87,9 +87,10 @@ The agent sees the same workspace you do: pages, sections, kanban cards, frontma
 - **Nested page tree** with drag-and-drop moves and stable `id: pg_...` frontmatter references.
 - **Modular page sections** stored as separate Markdown files, composed via frontmatter.
 - **Kanban boards** serialized as plain Markdown bullet lists, with columns, cards, labels, priorities, archive, task comments, and table view.
+- **Database schemas.** `.dbml` files open as interactive diagrams.
 - **MCP server** at `/mcp` (Streamable HTTP) plus a stdio bridge for desktop clients.
 - **Workspace agent instructions** via `_AGENT.md` for repo-wide AI house rules.
-- **HTTP API** for pages, sections, frontmatter, boards, tasks, and comments.
+- **HTTP API** for pages, sections, frontmatter, boards, tasks, comments, and schema files.
 - **Public read-only mode** for sharing a workspace as a public site.
 - **Role-based access** for admin, editor, and readonly. Revocable `wk_`-prefixed API keys.
 - **Realtime UI.** Page and board changes push to connected clients over WebSocket.
@@ -123,6 +124,23 @@ WIKINDIE_URL=http://localhost:5173 node scripts/check-mermaid.mjs
 ```
 
 `check-mermaid.mjs` needs the dev servers and Playwright. It uses Playwright's Chromium, or system Chrome when that browser is not installed. `scripts/fixtures/mermaid-acceptance.md` is the manual sample; the script copies it into the local workspace, which is not committed.
+
+## Database schemas (DBML)
+
+Put a [DBML](https://dbml.dbdiagram.io/) file anywhere in the workspace and it appears in the page tree. **Preview** draws it; **Edit** shows the text.
+
+- Tables show keys, unique and not-null markers, and notes; hover for defaults, enum values, indexes, and checks. `TableGroup` frames, header colors, sticky notes, and `DiagramView` switching are supported.
+- Two fingers pan, a pinch zooms, and there is a minimap. Click a table to animate all of its relations, or a foreign key field for its own; dashes run from the primary key to the foreign key. Escape or a click on the background clears the selection.
+- Drag tables and notes to arrange them. Positions are saved to `schema.dbml.layout.json` next to the file, in the format of the [dddbml](https://marketplace.visualstudio.com/items?itemName=twulfz.dddbml) editor extension, so both can share it (dddbml drops the sticky note positions). Readonly users can move tables, but nothing is saved.
+- Editors can change, rename, move, and delete schema files; deleting needs the admin role, as for pages. The diagram itself never changes the schema.
+- A file with `@generated` in a comment belongs to its generator: Wikindie will not edit, rename, move, or delete it, and only saves its layout. Typing `@generated` in the editor is turned into `generated`, so protection can only be added outside Wikindie.
+- `Records` and `Dep` blocks are accepted but not shown. `use` imports from other files are not supported.
+
+```bash
+node scripts/check-dbml.mjs
+```
+
+`scripts/fixtures/schema.dbml` is a sample to copy into a workspace.
 
 ## Links to headings and sections
 
@@ -252,6 +270,8 @@ Behaviour worth knowing:
 Pages are Markdown files. Nested pages can be stored as either `Page.md` leaf files or `Page/_Index.md` index files with children. Frontmatter controls display metadata and board behavior. Wikindie also stores stable page IDs in frontmatter as `id: pg_...`; these IDs survive page moves and are preferred for agent references.
 
 Sections are declared in page frontmatter and stored as additional Markdown files, usually under `_sections/` inside the page folder.
+
+`.dbml` files are not pages: they have no frontmatter or page id, and the page API and MCP tools leave them out.
 
 Kanban boards are Markdown files with `kanban: true` frontmatter. Each `## Heading` becomes a column and plain bullet items become cards; `kanbanColumns` frontmatter stores stable column IDs and workflow statuses. Completion is represented by moving cards into a column whose status is `done`. Archived cards use a trailing `!archived` metadata token. Labels use `#label`; `#high`, `#medium`, and `#low` are reserved for priority. A trailing `!bug` marks a card as a bug (tasks are the default and carry no token, though `!task` is accepted when reading). Cards carry stable UIDs in HTML comments so task comments stay attached across edits and renames.
 

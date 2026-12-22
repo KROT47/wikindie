@@ -7,7 +7,7 @@ Single source of truth for all coding agents working in this repository (Claude 
 - npm workspaces with the root `package-lock.json`; do not switch to pnpm/yarn. Node.js 22+. Install with `npm install` from the repo root.
 - `npm run dev` (root) runs backend + frontend concurrently. Frontend at `http://localhost:5173`, backend at `http://localhost:3000` with Vite proxying `/api`, `/mcp`, and `/ws`.
 - Per-workspace: `npm run dev -w packages/backend`, `npm run dev -w packages/frontend`, `npm run typecheck -w packages/<pkg>`.
-- Verification is `npm run typecheck` + `npm run build`. There is **no test, lint, or formatter** configured.
+- Verification is `npm run typecheck` + `npm run build`. There is **no test runner, lint, or formatter** configured; `node scripts/check-markdown.mjs` checks Markdown conversion and `node scripts/check-dbml.mjs` checks the DBML backend and diagram logic.
 - `npm run build` builds backend, builds frontend, then `scripts/copy-frontend.mjs` copies `packages/frontend/dist` to `packages/backend/public`. `npm run start` requires that build output to exist.
 - MCP stdio bridge entrypoint after build: `packages/backend/dist/mcp-stdio.js`. It requires `WIKINDIE_URL` and `WIKINDIE_API_KEY`.
 
@@ -36,6 +36,14 @@ When finishing a roadmap task (a `WK-*` card on the `Wikindie/Roadmap` board), d
 - All path handling must go through `safePath`, `normalizePagePath`, `normalizeFilePath`, `pageToLeafPath`, `pageToIndexPath`, `resolvePageStoragePath` in `packages/backend/src/lib/files.ts`. `safePath` enforces traversal protection; never bypass it.
 - **Frontmatter is the schema.** It carries `title`, `icon`, `sections` (array of `{title, path}`), and `kanban: true` for boards. Sections are separate Markdown files (typically under `_sections/` inside the page folder) referenced from frontmatter; `readPage` loads and inlines them.
 - **Kanban boards are Markdown.** `##` headings are columns and plain bullet items are cards. `kanbanColumns` frontmatter stores stable column IDs and workflow statuses. Completion is represented by moving cards into a column with `status: done`. Archived cards use a trailing `!archived` metadata token. Labels use `#label`, while `#high`, `#medium`, and `#low` are reserved for priority. Parser/serializer is `packages/backend/src/lib/kanban.ts`. Saving a board always sets `kanban: true` and refreshes `kanbanColumns` in frontmatter.
+
+### Database schemas (`.dbml`)
+
+- Not pages: no frontmatter, page id, or MCP tools. Page APIs reject `.dbml` paths (`assertPagePath` in `lib/files.ts`); file access lives in `lib/dbmlFiles.ts` and `routes/dbml.ts`.
+- `lib/dbml.ts` turns `@dbml/core` output into the model the frontend draws. It has only type imports and a lazy `@dbml/core` import because the worker (`lib/dbmlWorker.ts`, used for large files) loads it without a TypeScript loader; keep it that way.
+- A comment containing `@generated` forbids write, move, and delete (checked against the file on disk); layout saves stay allowed. Text saved through the API has `@generated` rewritten to `generated`.
+- `<file>.dbml.layout.json` is shared with the dddbml editor extension. `serializeLayout` in `lib/dbmlLayout.ts` reproduces its format byte for byte (plus our `notes`), and table sizes in `components/dbml/geometry.ts` match its sizes; change neither alone. Nothing is written while the schema or the layout file cannot be parsed.
+- Diagram logic lives in pure modules under `components/dbml/` (`layout`, `routing`, `selection`, `positions`, `views`, `draft`) that `scripts/check-dbml.mjs` imports directly; put behavior there, not in the React components.
 
 ### Backend (Express 5)
 

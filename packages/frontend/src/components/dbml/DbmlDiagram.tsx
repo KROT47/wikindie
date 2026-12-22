@@ -9,11 +9,12 @@ import { groupFrame, NOTE_SIZE, tableSize, type Point } from './geometry'
 import GroupNode, { type GroupNodeType } from './GroupNode'
 import { arrange, type Placement } from './layout'
 import NoteNode, { type NoteNodeType } from './NoteNode'
-import { positionChange } from './positions'
+import { allPositions, positionChange } from './positions'
 import RelationEdge from './RelationEdge'
 import { highlight, type Selection } from './selection'
 import TableNode, { type TableNodeType } from './TableNode'
 import { useDarkTheme } from './useDarkTheme'
+import { viewModel } from './views'
 
 type DiagramNode = TableNodeType | GroupNodeType | NoteNodeType
 
@@ -64,11 +65,13 @@ function buildNodes(model: DbmlModel, layout: DbmlLayout, placement: Placement):
 interface Props {
   model: DbmlModel
   layout: DbmlLayout
+  /** The `DiagramView` to show; null shows the whole schema. */
+  view: string | null
   /** Saves positions after a drag. Without it tables move on screen only. */
   onMove?: (change: PositionChange) => void
 }
 
-export default function DbmlDiagram({ model, layout, onMove }: Props) {
+export default function DbmlDiagram({ model, layout, view, onMove }: Props) {
   const dark = useDarkTheme()
   const [placement, setPlacement] = useState<{ model: DbmlModel; layout: DbmlLayout; positions: Placement } | null>(null)
   const [failure, setFailure] = useState('')
@@ -89,7 +92,9 @@ export default function DbmlDiagram({ model, layout, onMove }: Props) {
     }
   }, [model, layout])
 
-  const built = useMemo(() => (placement ? buildNodes(placement.model, placement.layout, placement.positions) : []), [placement])
+  // The whole schema is laid out, and a view hides part of it: positions are shared.
+  const visible = useMemo(() => (placement ? viewModel(placement.model, view) : null), [placement, view])
+  const built = useMemo(() => (placement && visible ? buildNodes(visible, placement.layout, placement.positions) : []), [placement, visible])
   const [nodes, setNodes, onNodesChange] = useNodesState<DiagramNode>([])
   // A reload that arrives during a drag must not snatch the table back.
   useEffect(
@@ -102,7 +107,8 @@ export default function DbmlDiagram({ model, layout, onMove }: Props) {
   )
 
   const [selection, setSelection] = useState<Selection | null>(null)
-  const lit = useMemo(() => highlight(model, selection), [model, selection])
+  const lit = useMemo(() => highlight(visible ?? model, selection), [visible, model, selection])
+  useEffect(() => setSelection(null), [view])
   useEffect(() => {
     const clear = (event: KeyboardEvent) => event.key === 'Escape' && setSelection(null)
     window.addEventListener('keydown', clear)
@@ -111,8 +117,8 @@ export default function DbmlDiagram({ model, layout, onMove }: Props) {
 
   // Current positions, so lines and group frames follow their tables.
   const positions = useMemo(() => new Map(nodes.flatMap((node) => (node.type === 'table' ? [[node.data.table.name, node.position] as const] : []))), [nodes])
-  const edges = useMemo(() => (placement ? buildEdges(placement.model, placement.layout, positions, lit) : []), [placement, positions, lit])
-  const groups = useMemo(() => (placement ? buildGroups(placement.model, placement.layout, positions) : []), [placement, positions])
+  const edges = useMemo(() => (placement && visible ? buildEdges(visible, placement.layout, positions, lit) : []), [placement, visible, positions, lit])
+  const groups = useMemo(() => (placement && visible ? buildGroups(visible, placement.layout, positions) : []), [placement, visible, positions])
 
   const shown = useMemo(
     () => [
@@ -130,7 +136,7 @@ export default function DbmlDiagram({ model, layout, onMove }: Props) {
   const saveDrag: OnNodeDrag<DiagramNode> = (_event, _node, dragged) => {
     const moved = new Map(dragged.map((node) => [node.id, node.position]))
     const current = nodes.map((node) => ({ id: node.id, position: moved.get(node.id) ?? node.position }))
-    onMove?.(positionChange(current, new Set(moved.keys())))
+    if (placement) onMove?.(positionChange(allPositions(placement.positions, current), new Set(moved.keys())))
   }
 
   const select: NodeMouseHandler<DiagramNode> = (event, node) => {
@@ -142,10 +148,14 @@ export default function DbmlDiagram({ model, layout, onMove }: Props) {
   }
 
   if (failure) return <div className="p-8 text-danger">{failure}</div>
-  if (!placement || (built.length && !nodes.length)) return <div className="p-8"><Spinner /></div>
+  // Right after a view switch the old nodes are still in state for one render.
+  const settled = built.length === nodes.length && built.every((node, index) => node.id === nodes[index].id)
+  if (!placement || !settled) return <div className="p-8"><Spinner /></div>
 
   return (
     <ReactFlow
+      // A new view is framed as a whole.
+      key={view ?? ''}
       nodes={shown}
       edges={edges}
       nodeTypes={nodeTypes}

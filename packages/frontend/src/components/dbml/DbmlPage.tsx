@@ -9,6 +9,7 @@ import { ModeToggle } from '../ui/ModeToggle'
 import { Spinner } from '../ui/Spinner'
 import DbmlDiagram from './DbmlDiagram'
 import { DbmlSource } from './DbmlSource'
+import { ViewTabs } from './ViewTabs'
 
 export function DbmlPage({ path }: { path: string }) {
   const [doc, setDoc] = useState<DbmlDocument | null>(null)
@@ -17,6 +18,15 @@ export function DbmlPage({ path }: { path: string }) {
   // Once opened, the editor stays mounted so that unsaved text survives a look at the diagram.
   const [opened, setOpened] = useState(false)
   const { openTasks } = useMobileTaskPanel()
+  // Which `DiagramView` this browser last chose for this schema.
+  const viewKey = `wikindie:dbml-view:${path}`
+  const [view, setView] = useState(() => localStorage.getItem(viewKey))
+
+  const chooseView = (name: string | null) => {
+    setView(name)
+    if (name === null) localStorage.removeItem(viewKey)
+    else localStorage.setItem(viewKey, name)
+  }
 
   const mayWrite = canWrite(useAuthStore((state) => state.role))
   const [saveError, setSaveError] = useState('')
@@ -117,8 +127,9 @@ export function DbmlPage({ path }: { path: string }) {
           <div className="flex h-full flex-col">
             {doc.layoutError && <p className="border-b border-border bg-card px-4 py-2 text-sm text-warning">{doc.layoutError} Positions are not saved until it is fixed.</p>}
             {saveError && <p className="border-b border-border bg-card px-4 py-2 text-sm text-danger">{saveError}</p>}
+            {doc.model.views.length > 0 && <ViewTabs views={doc.model.views.map((item) => item.name)} current={view} onChoose={chooseView} />}
             <div className="min-h-0 flex-1">
-              <DbmlDiagram model={doc.model} layout={doc.layout} onMove={mayWrite && !doc.layoutError ? savePositions : undefined} />
+              <DbmlDiagram model={doc.model} layout={doc.layout} view={view} onMove={mayWrite && !doc.layoutError ? savePositions : undefined} />
             </div>
           </div>
         ) : (
