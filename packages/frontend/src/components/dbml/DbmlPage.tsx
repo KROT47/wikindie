@@ -118,7 +118,7 @@ export function DbmlPage({ path }: { path: string }) {
     const handler = (event: Event) => {
       const detail = (event as CustomEvent).detail as { type: string; path?: string }
       if (detail.type !== 'file:changed') return
-      if (detail.path === path || detail.path === `${path}.layout.json`) void load()
+      if (detail.path === path || detail.path === `${path}.wikindie.json`) void load()
     }
     window.addEventListener('wikindie:event', handler)
     return () => window.removeEventListener('wikindie:event', handler)
@@ -156,6 +156,7 @@ export function DbmlPage({ path }: { path: string }) {
         ) : doc.model ? (
           <div className="flex h-full flex-col">
             {doc.layoutError && <p className="border-b border-border bg-card px-4 py-2 text-sm text-warning">{doc.layoutError} Positions are not saved until it is fixed.</p>}
+            {doc.groupConflict && <p className="border-b border-border bg-card px-4 py-2 text-sm text-warning">{doc.groupConflict}</p>}
             {saveError && <p className="border-b border-border bg-card px-4 py-2 text-sm text-danger">{saveError}</p>}
             {doc.model.views.length > 0 && <ViewTabs views={doc.model.views.map((item) => item.name)} current={view} onChoose={chooseView} />}
             <div className="min-h-0 flex-1">

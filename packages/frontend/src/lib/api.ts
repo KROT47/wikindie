@@ -33,6 +33,7 @@ export interface DbmlDocument {
   errors: DbmlError[]
   layout: DbmlLayout
   layoutError?: string
+  groupConflict?: string
 }
 
 export interface PageSection {

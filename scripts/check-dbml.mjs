@@ -22,6 +22,7 @@ const dbmlFiles = await import('../packages/backend/src/lib/dbmlFiles.ts')
 const pages = await import('../packages/backend/src/lib/files.ts')
 const tree = await import('../packages/backend/src/lib/tree.ts')
 const dbmlLayout = await import('../packages/backend/src/lib/dbmlLayout.ts')
+const { applyGroups } = await import('../packages/backend/src/lib/dbmlGroups.ts')
 const geometry = await import('../packages/frontend/src/components/dbml/geometry.ts')
 const arrangement = await import('../packages/frontend/src/components/dbml/layout.ts')
 const routing = await import('../packages/frontend/src/components/dbml/routing.ts')
@@ -121,7 +122,7 @@ describe('parsing', () => {
     assert.deepEqual(model.notes, [{ name: 'todo', content: 'Add refunds' }])
     assert.deepEqual(model.views, [
       { name: 'everything', tables: ['public.users', 'public.Profile', 'billing.invoices', 'billing.lines'], notes: ['todo'] },
-      { name: 'money', tables: ['billing.invoices', 'billing.lines'], notes: [] },
+      { name: 'money', tables: ['billing.invoices', 'billing.lines'], notes: [], byGroup: { groups: ['billing'], tables: [] } },
       { name: 'people', tables: ['public.users', 'public.Profile'], notes: ['todo'] },
     ])
   })
@@ -167,7 +168,7 @@ describe('reading files', () => {
     await put('Docs/_Index.md', '---\ntitle: Docs\n---\n# Docs\n')
     await put('Docs/schema.dbml', fixture)
     await put('Docs/generated.dbml', '// @generated\nTable a { id int }\n')
-    await put('Docs/schema.dbml.layout.json', '{}\n')
+    await put('Docs/schema.dbml.wikindie.json', '{}\n')
     await put('Docs/Ordered.md', '---\ntitle: Zzz\norder: 0\n---\n')
   })
 
@@ -227,7 +228,7 @@ describe('reading files', () => {
     await assert.rejects(pages.movePage('Docs/Ordered', 'Docs/x.dbml'), status(400))
     await assert.rejects(pages.movePage('Docs/Ordered', 'Docs/schema.dbml/Ordered'), status(400))
     assert.deepEqual(await pages.readTaskOverview('Docs/schema.dbml'), { scope: 'page', boards: [], tasks: [] })
-    assert.deepEqual((await fs.readdir(path.join(space, 'Docs'))).sort(), ['Ordered.md', '_Index.md', 'generated.dbml', 'schema.dbml', 'schema.dbml.layout.json'])
+    assert.deepEqual((await fs.readdir(path.join(space, 'Docs'))).sort(), ['Ordered.md', '_Index.md', 'generated.dbml', 'schema.dbml', 'schema.dbml.wikindie.json'])
   })
 })
 
@@ -242,6 +243,17 @@ describe('starter workspace', () => {
     assert.deepEqual(errors, [])
     assert.ok(model.groups.length && model.views.length && model.notes.length && model.enums.length)
     assert.ok(model.tables.length >= 5 && model.refs.length >= model.tables.length - 1)
+  })
+
+  test('ships a @generated schema next to it, to try the read-only mode', async () => {
+    const { defaultSpaceFiles } = await import('../packages/backend/src/lib/defaultSpace.ts')
+    const generated = defaultSpaceFiles.find((file) => file.relativePath === 'Workspace/Generated Schema.dbml')
+    assert.ok(generated, 'no generated schema in the starter workspace')
+    assert.equal(generated.frontmatter, undefined)
+    assert.equal(dbmlFiles.hasGeneratedMarker(generated.content), true)
+    const { model, errors } = await dbml.parseDbml(generated.content)
+    assert.deepEqual(errors, [])
+    assert.ok(model.tables.length && model.refs.length && model.groups.length)
   })
 
   test('the example schema shows every variant the diagram draws', async () => {
@@ -333,6 +345,7 @@ describe('the example schema under npm run dev', () => {
     const { read } = await start()
     assert.match(await read(example), /TableGroup/)
     assert.match(await read('Workspace/_Index.md'), /Workspace/)
+    assert.match(await read('Workspace/Generated Schema.dbml'), /@generated/)
   })
 
   test('is left out of a chosen SPACE_DIR and of production', async () => {
@@ -350,7 +363,7 @@ describe('relation lines', () => {
   })
   const refBetween = (from, to) => model.refs.find((ref) => ref.from.table === from && ref.to.table === to)
 
-  test('are keyed as dddbml keys them, in the order the ends are written', () => {
+  test('are keyed by both ends, in the order they are written', () => {
     assert.equal(refBetween('billing.invoices', 'billing.lines').key, 'billing.lines::tenant,number|billing.invoices::tenant,number')
     assert.equal(refBetween('public.users', 'public.Profile').key, 'public.Profile::userId|public.users::id')
     assert.equal(refBetween('public.users', 'billing.invoices').key, 'public.users::id|billing.invoices::owner')
@@ -521,7 +534,7 @@ describe('saving positions', () => {
   const ab = 'public.a::id|public.b::a'
   const bc = 'public.b::id|public.c::b'
   const file = 'Save/s.dbml'
-  const layoutFile = `${file}.layout.json`
+  const layoutFile = `${file}.wikindie.json`
   const written = () => fs.readFile(path.join(space, layoutFile), 'utf8')
   const save = async (change, layout, source = schema) => {
     await put(file, source)
@@ -530,7 +543,7 @@ describe('saving positions', () => {
     return dbmlFiles.saveDbmlLayout(file, change)
   }
 
-  test('writes the file exactly as dddbml writes it, adding notes', async () => {
+  test('writes a stable file that diffs line by line', async () => {
     await save(
       { moved: { tables: { 'public.b': { x: 300.4, y: 20 } } }, placed: { tables: { 'public.a': { x: 0, y: 0 } }, notes: { todo: { x: -40, y: -200 } } } },
       {
@@ -570,7 +583,7 @@ describe('saving positions', () => {
         '',
       ].join('\n'),
     )
-    assert.deepEqual((await fs.readdir(path.join(space, 'Save'))).sort(), ['s.dbml', 's.dbml.layout.json'])
+    assert.deepEqual((await fs.readdir(path.join(space, 'Save'))).sort(), ['s.dbml', 's.dbml.wikindie.json'])
   })
 
   test('starts a new file when there is none', async () => {
@@ -680,6 +693,145 @@ describe('saving positions', () => {
       moved: { tables: { 'public.a': { x: 1, y: 2 } }, notes: {} },
       placed: { tables: { 'public.b': { x: 3, y: 4 } }, notes: { todo: { x: 5, y: 6 } } },
     })
+  })
+})
+
+describe('table groups in the layout', () => {
+  const source = `Table a { id int }
+Table b { id int }
+Table c { id int }
+Table d { id int }
+TableGroup one [color: #111111, note: 'First'] {
+  a
+  b
+}
+TableGroup two {
+  c
+}
+DiagramView first {
+  TableGroups {
+    one
+  }
+  Tables {
+    d
+  }
+}
+`
+  let model
+  before(async () => {
+    model = (await dbml.parseDbml(source)).model
+  })
+  const apply = (groups) => applyGroups(model, { ...dbmlLayout.emptyLayout(), groups })
+  const members = (result) => result.model.groups.map((group) => [group.name, group.tables])
+  const groupOf = (result) => result.model.tables.map((table) => table.group)
+
+  test('moves the groups of the schema to a layout without them', () => {
+    const result = apply({})
+    assert.equal(result.conflict, undefined)
+    assert.deepEqual(result.layout.groups, { one: { color: '#111111', tables: ['public.a', 'public.b'] }, two: { tables: ['public.c'] } })
+    assert.deepEqual(members(result), [['one', ['public.a', 'public.b']], ['two', ['public.c']]])
+    assert.deepEqual(result.model.groups[0], { name: 'one', note: 'First', color: '#111111', tables: ['public.a', 'public.b'] })
+    assert.deepEqual(groupOf(result), ['one', 'one', 'two', undefined])
+  })
+
+  test('keeps the layout color of a group that lists no tables yet', () => {
+    assert.deepEqual(apply({ one: { color: '#222222' } }).layout.groups.one, { color: '#222222', tables: ['public.a', 'public.b'] })
+  })
+
+  test('adds only tables the layout knows nothing about to a group it already has', () => {
+    const result = apply({ one: { tables: ['public.a'] }, two: { tables: [] }, mine: { tables: ['public.c'] } })
+    assert.equal(result.conflict, undefined)
+    assert.deepEqual(members(result), [['one', ['public.a', 'public.b']], ['mine', ['public.c']]])
+    assert.deepEqual(groupOf(result), ['one', 'one', 'mine', undefined])
+  })
+
+  test('takes nothing from the schema when a table of a new group is elsewhere in the layout', () => {
+    const result = apply({ one: { tables: ['public.a'] }, mine: { tables: ['public.c'] } })
+    assert.match(result.conflict, /public\.c.*"mine".*"two"/)
+    assert.deepEqual(result.layout.groups, { one: { tables: ['public.a'] }, mine: { tables: ['public.c'] } })
+    assert.deepEqual(groupOf(result), ['one', undefined, 'mine', undefined])
+  })
+
+  test('drops tables the schema lost, and keeps a table listed twice in the first group', () => {
+    const result = apply({ one: { tables: ['public.gone', 'public.a', 'public.b'] }, two: { tables: ['public.a', 'public.c'] } })
+    assert.equal(result.conflict, undefined)
+    assert.deepEqual(result.layout.groups, { one: { tables: ['public.a', 'public.b'] }, two: { tables: ['public.c'] } })
+  })
+
+  test('views that list a group show what the layout puts in it', () => {
+    const moved = apply({ one: { tables: ['public.a'] }, two: { tables: ['public.b', 'public.c'] } })
+    assert.deepEqual(moved.model.views[0].tables, ['public.a', 'public.d'])
+    // A group that stayed in the schema because of a conflict still fills its view.
+    const stuck = apply({ mine: { tables: ['public.a'] } })
+    assert.ok(stuck.conflict)
+    assert.deepEqual(stuck.model.views[0].tables, ['public.a', 'public.b', 'public.d'])
+  })
+
+  test('leaves the parsed model and the layout it was given alone', () => {
+    const layout = { ...dbmlLayout.emptyLayout(), groups: { one: { tables: ['public.gone'] } } }
+    const before = structuredClone({ model, layout })
+    applyGroups(model, layout)
+    assert.deepEqual({ model, layout }, before)
+  })
+
+  const file = 'Groups/s.dbml'
+  const layoutFile = path.join(space, `${file}.wikindie.json`)
+  const read = () => dbmlFiles.readDbmlDocument(file)
+  const move = () => dbmlFiles.saveDbmlLayout(file, { moved: { tables: { 'public.a': { x: 1, y: 2 } } }, placed: {} })
+
+  test('reading does not write the layout; the next save writes the groups', async () => {
+    await put(file, source)
+    const doc = await read()
+    assert.deepEqual(doc.layout.groups.two, { tables: ['public.c'] })
+    assert.equal(doc.groupConflict, undefined)
+    await assert.rejects(fs.stat(layoutFile), { code: 'ENOENT' })
+    await move()
+    assert.equal(
+      await fs.readFile(layoutFile, 'utf8'),
+      [
+        '{',
+        '  "version": 1,',
+        '  "edgeRouting": 2,',
+        '  "tables": {',
+        '    "public.a": { "x": 1, "y": 2 }',
+        '  },',
+        '  "groups": {',
+        '    "one": {',
+        '      "color": "#111111",',
+        '      "tables": [',
+        '        "public.a",',
+        '        "public.b"',
+        '      ]',
+        '    },',
+        '    "two": {',
+        '      "tables": [',
+        '        "public.c"',
+        '      ]',
+        '    }',
+        '  },',
+        '  "edges": {}',
+        '}',
+        '',
+      ].join('\n'),
+    )
+    assert.deepEqual((await read()).layout.groups, doc.layout.groups)
+  })
+
+  test('a conflict comes with the document, and a save does not write the group', async () => {
+    await put(file, source)
+    await put(`${file}.wikindie.json`, JSON.stringify({ version: 1, groups: { mine: { tables: ['public.c'] } } }))
+    assert.match((await read()).groupConflict, /"mine"/)
+    await move()
+    assert.deepEqual(Object.keys(JSON.parse(await fs.readFile(layoutFile, 'utf8')).groups), ['mine'])
+  })
+
+  test('a layout file that cannot be read still leaves the groups of the schema', async () => {
+    await put(file, source)
+    await put(`${file}.wikindie.json`, 'nope')
+    const doc = await read()
+    assert.ok(doc.layoutError)
+    assert.deepEqual(doc.model.groups.map((group) => group.name), ['one', 'two'])
+    assert.equal(await fs.readFile(layoutFile, 'utf8'), 'nope')
   })
 })
 
@@ -1064,20 +1216,20 @@ describe('changing schema files', () => {
 
   test('moves and deletes the layout file with its schema', async () => {
     await put('Move/a.dbml', table)
-    await put('Move/a.dbml.layout.json', '{}')
+    await put('Move/a.dbml.wikindie.json', '{}')
     await put('Move/Page.md', '# Page\n')
     assert.equal(await dbmlFiles.moveDbml('Move/a.dbml', 'Move/Page/b.dbml'), 'Move/Page/b.dbml')
-    assert.deepEqual([await exists('Move/a.dbml'), await exists('Move/a.dbml.layout.json')], [false, false])
-    assert.equal(await disk('Move/Page/b.dbml.layout.json'), '{}')
+    assert.deepEqual([await exists('Move/a.dbml'), await exists('Move/a.dbml.wikindie.json')], [false, false])
+    assert.equal(await disk('Move/Page/b.dbml.wikindie.json'), '{}')
     assert.equal(await exists('Move/Page/_Index.md'), true)
     await dbmlFiles.deleteDbml('Move/Page/b.dbml')
-    assert.deepEqual([await exists('Move/Page/b.dbml'), await exists('Move/Page/b.dbml.layout.json')], [false, false])
+    assert.deepEqual([await exists('Move/Page/b.dbml'), await exists('Move/Page/b.dbml.wikindie.json')], [false, false])
   })
 
   test('does not move onto a taken name or into a missing page', async () => {
     await put('Taken/a.dbml', table)
     await put('Taken/b.dbml', 'Table b { id int }\n')
-    await put('Taken/c.dbml.layout.json', '{}')
+    await put('Taken/c.dbml.wikindie.json', '{}')
     await assert.rejects(dbmlFiles.moveDbml('Taken/a.dbml', 'Taken/b.dbml'), status(409))
     await assert.rejects(dbmlFiles.moveDbml('Taken/a.dbml', 'Taken/c.dbml'), status(409))
     await assert.rejects(dbmlFiles.moveDbml('Taken/a.dbml', 'Nowhere/a.dbml'), status(404))
@@ -1284,12 +1436,12 @@ describe('large schemas', () => {
 describe('reading a layout file', () => {
   const read = async (text) => {
     await put('Layout/a.dbml', 'Table a { id int }\n')
-    if (text === null) await fs.rm(path.join(space, 'Layout/a.dbml.layout.json'), { force: true })
-    else await put('Layout/a.dbml.layout.json', text)
+    if (text === null) await fs.rm(path.join(space, 'Layout/a.dbml.wikindie.json'), { force: true })
+    else await put('Layout/a.dbml.wikindie.json', text)
     return dbmlFiles.readDbmlDocument('Layout/a.dbml')
   }
 
-  test('keeps positions, colors and bends in the dddbml shape', async () => {
+  test('keeps positions, colors and bends', async () => {
     const edge = 'public.a::id|public.b::id'
     const { layout, layoutError } = await read(JSON.stringify({
       version: 1,
@@ -1340,7 +1492,7 @@ describe('diagram layout', () => {
     }
   }
 
-  test('table sizes match dddbml, so a shared layout does not overlap', () => {
+  test('table sizes stay the ones saved layouts assume', () => {
     assert.deepEqual(geometry.tableSize(model.tables[0]), { width: 240, height: 120 })
     assert.equal(geometry.rowCenter(0), 45)
     assert.equal(geometry.rowCenter(2), 85)
@@ -1460,7 +1612,7 @@ describe('HTTP API', () => {
     assert.deepEqual(result.body.layout.tables['public.users'], { x: 10, y: 20 })
     await new Promise((resolve) => setTimeout(resolve, 1500))
     socket.close()
-    assert.ok(events.some((event) => event.type === 'file:changed' && event.path === 'Api/schema.dbml.layout.json'))
+    assert.ok(events.some((event) => event.type === 'file:changed' && event.path === 'Api/schema.dbml.wikindie.json'))
     assert.ok(!events.some((event) => event.type === 'tree:changed'), JSON.stringify(events))
   })
 

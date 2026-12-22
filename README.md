@@ -136,7 +136,8 @@ Put a [DBML](https://dbml.dbdiagram.io/) file anywhere in the workspace and it a
 - The panel under the diagram switches between two modes. In selection mode (the default) dragging empty canvas draws a selection box, and selected tables and notes move together. In pan mode dragging moves the canvas; holding the space bar does the same for a moment. Two fingers pan and a pinch zooms in both.
 - The last button of the panel expands the diagram over the whole window; the cross, the same button, or Escape brings it back.
 - Auto layout (press twice) arranges the whole schema again and drops saved line bends, keeping colors. Undo and redo step through drags and auto layouts; the history is kept by the browser, per schema.
-- Positions are saved to `schema.dbml.layout.json` next to the file, in the format of the [dddbml](https://marketplace.visualstudio.com/items?itemName=twulfz.dddbml) editor extension, so both can share it (dddbml drops the sticky note positions). Readonly users and guests can arrange tables, but nothing is saved.
+- Positions are saved to `schema.dbml.wikindie.json` next to the file. Readonly users and guests can arrange tables, but nothing is saved.
+- Table groups live in the same file. A `TableGroup` the file does not have yet is moved there, and so is a new table of a group it already has; the file gets them with the next saved change. After that the file decides: moving or recoloring in the schema changes nothing (delete the group from the file to take it from the schema again). If a group to be moved holds a table the file has in another group, nothing is moved and the page says why.
 - Tables move only in **All tables**. In a `DiagramView`, auto layout, undo, and redo are off.
 - Editors can change, rename, move, and delete schema files; deleting needs the admin role, as for pages. The diagram itself never changes the schema.
 - A file with `@generated` in a comment belongs to its generator: Wikindie will not edit, rename, move, or delete it, and only saves its layout. Typing `@generated` in the editor is turned into `generated`, so protection can only be added outside Wikindie.
@@ -146,7 +147,7 @@ Put a [DBML](https://dbml.dbdiagram.io/) file anywhere in the workspace and it a
 node scripts/check-dbml.mjs
 ```
 
-A new starter workspace includes `Workspace/Example Schema.dbml`. `npm run dev` also restores it when it is missing, unless `SPACE_DIR` is set.
+A new starter workspace includes `Workspace/Example Schema.dbml` and, next to it, the read-only `Workspace/Generated Schema.dbml`. `npm run dev` also restores them when they are missing, unless `SPACE_DIR` is set.
 
 ## Links to headings and sections
 

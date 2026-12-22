@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto'
 import fs from 'node:fs/promises'
 import { Worker } from 'node:worker_threads'
 import { parseDbml, type DbmlParseResult } from './dbml.js'
+import { applyGroups } from './dbmlGroups.js'
 import { layoutPath, mergeLayout, parseChange, parseLayout, readLayout, serializeLayout, writeLayout, type DbmlLayout } from './dbmlLayout.js'
 import { AppError, notFound } from './errors.js'
 import { deleteItem, ensureMoveTargetParent, moveItem, safePath } from './files.js'
@@ -18,6 +19,8 @@ export interface DbmlDocument extends DbmlParseResult {
   layout: DbmlLayout
   /** Why the layout file could not be used; positions are then not saved. */
   layoutError?: string
+  /** Why the groups of the schema were not moved to the layout. */
+  groupConflict?: string
 }
 
 /** The workspace-relative path of a schema, or an error if it may not be one. */
@@ -96,7 +99,19 @@ export async function readDbmlDocument(input: string): Promise<DbmlDocument> {
     parsed.set(relativePath, cached)
   }
   const { layout, error } = await readLayout(relativePath)
-  return { source, version, generated: hasGeneratedMarker(source), ...cached.result, layout, ...(error ? { layoutError: error } : {}) }
+  const { model, errors } = cached.result
+  // Groups taken from the schema reach the file with the next saved change.
+  const grouped = model ? applyGroups(model, layout) : { model, layout, conflict: undefined }
+  return {
+    source,
+    version,
+    generated: hasGeneratedMarker(source),
+    model: grouped.model,
+    errors,
+    layout: grouped.layout,
+    ...(error ? { layoutError: error } : {}),
+    ...(grouped.conflict ? { groupConflict: grouped.conflict } : {}),
+  }
 }
 
 // One save at a time per file: each reads the layout, changes it and writes it back.

@@ -128,7 +128,7 @@ Spaces in a segment are fine: `My Notes.md` is the page `My Notes`.
 A `*.dbml` file anywhere under `SPACE_DIR` is listed in the tree and drawn as a diagram. It is not a page: give it no frontmatter and no id, and name it by its path with the extension, `Docs/schema.dbml`. It does not take children.
 
 - Put `// @generated` in a schema that a tool regenerates. The app then refuses to edit, rename, move, or delete it.
-- `schema.dbml.layout.json` beside the file holds table positions. Leave it to the app; when you rename or move a schema on disk, move this file with it.
+- `schema.dbml.wikindie.json` beside the file holds table positions and groups. Leave it to the app; when you rename or move a schema on disk, move this file with it.
 - A schema with a syntax error shows the error and no diagram.
 
 ## Check

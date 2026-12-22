@@ -1,5 +1,4 @@
-// Right-angled relation lines. Sides and saved bends follow dddbml, so a layout
-// file shared with it draws the same way.
+// Right-angled relation lines, with the sides and bends a layout file saves.
 
 import type { EdgeLayout } from '../../lib/api'
 import type { Point, Rect } from './geometry'

@@ -29,7 +29,7 @@ export interface DbmlCheck {
 }
 
 export interface DbmlTable {
-  /** `schema.table`, the same key dddbml uses in layout files. */
+  /** `schema.table`, the key used in layout files. */
   name: string
   schema: string
   table: string
@@ -63,7 +63,7 @@ export interface DbmlRefEnd {
 
 export interface DbmlRef {
   id: string
-  /** How the dddbml layout file names this relation: both ends in the order written. */
+  /** How the layout file names this relation: both ends in the order written. */
   key: string
   /** The referenced (primary key) side. */
   from: DbmlRefEnd
@@ -84,6 +84,8 @@ export interface DbmlView {
   name: string
   tables: string[]
   notes: string[]
+  /** For a view that lists groups: which ones, and the tables it shows besides theirs. */
+  byGroup?: { groups: string[]; tables: string[] }
 }
 
 export interface DbmlModel {
@@ -245,17 +247,21 @@ function toModel(database: any): DbmlModel {
     const { tables: listed, tableGroups, schemas: listedSchemas, stickyNotes } = view.visibleEntities
     // `null` means a category was left out; `[]` on all three means `*`.
     const everything = [listed, tableGroups, listedSchemas].every((item) => item && item.length === 0)
-    const wanted = new Set<string>([
+    const besidesGroups = new Set<string>([
       ...(listed ?? []).map((item: any) => qualified(item.schemaName, item.name)),
-      ...groups.filter((group) => (tableGroups ?? []).some((item: any) => item.name === group.name)).flatMap((group) => group.tables),
       ...tables.filter((table) => (listedSchemas ?? []).some((item: any) => item.name === table.schema)).map((table) => table.name),
     ])
+    const listedGroups = groups.filter((group) => (tableGroups ?? []).some((item: any) => item.name === group.name))
+    const wanted = new Set([...besidesGroups, ...listedGroups.flatMap((group) => group.tables)])
     return {
       name: view.name,
       tables: tables.filter((table) => everything || wanted.has(table.name)).map((table) => table.name),
       notes: stickyNotes
         ? notes.filter((note) => !stickyNotes.length || stickyNotes.some((item: any) => item.name === note.name)).map((note) => note.name)
         : [],
+      ...(!everything && listedGroups.length
+        ? { byGroup: { groups: listedGroups.map((group) => group.name), tables: tables.filter((table) => besidesGroups.has(table.name)).map((table) => table.name) } }
+        : {}),
     }
   })
 

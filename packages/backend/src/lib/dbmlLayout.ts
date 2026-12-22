@@ -1,5 +1,5 @@
-// The `schema.dbml.layout.json` file next to a schema, in the format of the dddbml
-// editor extension so both tools can share it. `notes` is our addition.
+// The `schema.dbml.wikindie.json` file next to a schema: where the diagram keeps
+// positions, groups, colors and line bends.
 
 import fs from 'node:fs/promises'
 import { AppError } from './errors.js'
@@ -11,7 +11,7 @@ export type { DbmlLayout, EdgeLayout, EdgeRoute, Point, PositionChange, Position
 
 export const emptyLayout = (): DbmlLayout => ({ version: 1, tables: {}, groups: {}, edges: {}, notes: {} })
 
-export const layoutPath = (dbmlPath: string) => `${dbmlPath}.layout.json`
+export const layoutPath = (dbmlPath: string) => `${dbmlPath}.wikindie.json`
 
 const conflictMarkers = /^(<{7}|={7}|>{7}|\|{7})/m
 const sides = new Set(['left', 'right', 'top', 'bottom'])
@@ -65,6 +65,7 @@ export function parseLayout(text: string): { layout: DbmlLayout; error?: string 
       ...(color(value.color) ? { color: color(value.color) } : {}),
       ...(value.collapsed === true ? { collapsed: true } : {}),
       ...(value.hidden === true ? { hidden: true } : {}),
+      ...(Array.isArray(value.tables) ? { tables: value.tables.filter((table): table is string => typeof table === 'string') } : {}),
     }
   }
   for (const [key, value] of entries(raw.edges)) {
@@ -139,7 +140,16 @@ function edgeText(key: string, edge: EdgeLayout) {
   return ['{', ...fields.map((field) => `      ${field},`), '      "waypoints": [', waypoints, '      ]', '    }'].join('\n')
 }
 
-/** The text dddbml writes for the same layout, so that neither tool reformats the other's file. */
+function groupText(group: DbmlLayout['groups'][string]) {
+  const color = group.color ? `"color": ${JSON.stringify(group.color)}` : ''
+  if (!group.tables) return inline([color].filter(Boolean))
+  const tables = [...group.tables].sort().map((table) => `        ${JSON.stringify(table)}`)
+  const list = tables.length ? `[\n${tables.join(',\n')}\n      ]` : '[]'
+  const fields = [color, `"tables": ${list}`].filter(Boolean).map((field) => `      ${field}`)
+  return `{\n${fields.join(',\n')}\n    }`
+}
+
+/** Sorted keys and one entry per line, so that changes read well in git. */
 export function serializeLayout(layout: DbmlLayout) {
   const section = <T>(name: string, items: Record<string, T>, text: (key: string, item: T) => string) => {
     const lines = Object.entries(items)
@@ -147,15 +157,14 @@ export function serializeLayout(layout: DbmlLayout) {
       .map(([key, item], index, all) => `    ${JSON.stringify(key)}: ${text(key, item as T)}${index < all.length - 1 ? ',' : ''}`)
     return [`  "${name}": {`, ...lines, '  }'].join('\n')
   }
-  const groups = Object.fromEntries(Object.entries(layout.groups).filter(([, group]) => group.color))
+  const groups = Object.fromEntries(Object.entries(layout.groups).filter(([, group]) => group.color || group.tables))
   const edges = Object.fromEntries(
     Object.entries(layout.edges).filter(([, edge]) => edge.waypoints?.length || edge.color || edge.sourceSide || edge.targetSide || edge.dx !== undefined || edge.dy !== undefined),
   )
   const sections = [
     section('tables', layout.tables, (_name, table) => inline([...position(table), ...(table.color ? [`"color": ${JSON.stringify(table.color)}`] : [])])),
-    section('groups', groups, (_name, group) => inline([`"color": ${JSON.stringify(group.color)}`])),
+    section('groups', groups, (_name, group) => groupText(group)),
     Object.keys(edges).length ? section('edges', edges, edgeText) : '  "edges": {}',
-    // Our addition. dddbml ignores it, and drops it when it saves.
     ...(Object.keys(layout.notes).length ? [section('notes', layout.notes, (_name, note) => inline(position(note)))] : []),
   ]
   return `{\n  "version": ${layout.version},\n  "edgeRouting": ${layout.edgeRouting ?? 2},\n${sections.join(',\n')}\n}\n`

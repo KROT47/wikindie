@@ -1,4 +1,4 @@
-// Table sizes match dddbml, so a layout file shared with it places tables without overlaps.
+// Table sizes. Saved positions assume them, so tables overlap if they grow.
 
 export const TABLE_WIDTH = 240
 export const HEADER_HEIGHT = 28
@@ -32,7 +32,7 @@ interface Sized {
 export const compositeKeys = (table: Pick<Sized, 'indexes'>) =>
   table.indexes.filter((index) => index.columns.length > 1).map((index) => `(${index.columns.join(', ')})`)
 
-/** Composite keys are rows under the fields. dddbml does not draw them. */
+/** Composite keys are rows under the fields. */
 export const tableSize = (table: Sized): Size => ({
   width: TABLE_WIDTH,
   height: BORDER_TOP + HEADER_HEIGHT + ROWS_PADDING + (table.fields.length + compositeKeys(table).length) * ROW_HEIGHT + BORDER_BOTTOM,

@@ -21,7 +21,8 @@ export interface DbmlLayout {
   version: number
   edgeRouting?: number
   tables: Record<string, Point & { color?: string }>
-  groups: Record<string, { color?: string; collapsed?: boolean; hidden?: boolean }>
+  /** `tables` is missing until the group has been taken from the schema. */
+  groups: Record<string, { color?: string; collapsed?: boolean; hidden?: boolean; tables?: string[] }>
   edges: Record<string, EdgeLayout>
   notes: Record<string, Point>
 }
@@ -46,7 +47,7 @@ const own = <T>(record: Record<string, T> | undefined, name: string) => (record 
 
 /**
  * Applies dragged positions to the file's layout. Positions already on disk win
- * over merely placed ones, so edits made by dddbml or git are not overwritten.
+ * over merely placed ones, so edits made by hand or by git are not overwritten.
  */
 export function mergeLayout(layout: DbmlLayout, change: PositionChange, model: { tables: { name: string }[]; notes: { name: string }[] }): DbmlLayout {
   const merge = <T extends Point>(names: string[], saved: Record<string, T>, moved?: Record<string, Point>, placed?: Record<string, Point>) =>
@@ -73,18 +74,18 @@ export function mergeLayout(layout: DbmlLayout, change: PositionChange, model: {
   const endsOf = (key: string) => key.split('|').map((end) => end.split('::')[0])
   const edges: Record<string, EdgeLayout> = Object.fromEntries(
     Object.entries(layout.edges).flatMap(([key, edge]) => {
-      // `dep:` lines belong to dddbml features that are not drawn here.
+      // `dep:` lines are not drawn, so what is saved about them is left alone.
       if (key.startsWith('dep:')) return [[key, edge]]
       const ends = endsOf(key)
       if (ends.some((name) => !known.has(name))) return []
-      // Bends computed by dddbml no longer fit a table that has moved.
+      // Automatic bends no longer fit a table that has moved.
       if (!edge.auto || !ends.some((name) => shifted.has(name))) return [[key, edge]]
       return edge.color ? [[key, { color: edge.color }]] : []
     }),
   )
 
   for (const [key, route] of Object.entries(change.edges ?? {})) {
-    // `dep:` lines are dddbml's alone, and nothing is kept for tables that are gone.
+    // `dep:` lines are not edited here, and nothing is kept for tables that are gone.
     if (key.startsWith('dep:') || endsOf(key).some((name) => !known.has(name))) continue
     const color = own(edges, key)?.color
     const next: EdgeLayout = { ...route, ...(color ? { color } : {}) }
