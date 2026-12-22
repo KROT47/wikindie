@@ -18,6 +18,7 @@ import { escapeBreakTags } from '../../lib/lineBreaks'
 import { resolveAttachmentObjectUrl } from '../../lib/attachmentCache'
 import { findTreeNode, previewNavigationHref } from '../../lib/paths'
 import { useFilesStore } from '../../lib/store'
+import { blocksToMarkdown } from './blocksToMarkdown'
 import { applyImageWidths, collectImageWidths, restoreImageWidths } from './imageWidths'
 import { pagePickerItems } from './pagePicker'
 import { hrefForEditorLink, protectWikiReferences, restoreProtectedWikiReferences } from './wikiReferences'
@@ -122,7 +123,7 @@ export function BlockEditor({ pageId, pagePath = '', pageIndex, value, onChange,
   const handleChange = useCallback(() => {
     if (isReseeding.current) return
     const md = applyImageWidths(
-      restoreProtectedWikiReferences(editor.blocksToMarkdownLossy(editor.document), pagePath, folder),
+      restoreProtectedWikiReferences(blocksToMarkdown(editor), pagePath, folder),
       collectImageWidths(editor.document),
     )
     if (md === lastEmittedMd.current) return

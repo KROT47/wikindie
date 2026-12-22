@@ -6,6 +6,13 @@ import React from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
+import remarkParse from 'remark-parse'
+import remarkRehype from 'remark-rehype'
+import remarkStringify from 'remark-stringify'
+import rehypeParse from 'rehype-parse'
+import rehypeRemark from 'rehype-remark'
+import rehypeStringify from 'rehype-stringify'
+import { unified } from 'unified'
 import { markdownToHTML } from '@blocknote/core'
 
 const storage = new Map()
@@ -32,6 +39,7 @@ const paths = await server.ssrLoadModule('/src/lib/paths.ts')
 const wiki = await server.ssrLoadModule('/src/components/editor/wikiReferences.ts')
 const widths = await server.ssrLoadModule('/src/components/editor/imageWidths.ts')
 const anchors = await server.ssrLoadModule('/src/lib/anchors.ts')
+const lists = await server.ssrLoadModule('/src/components/editor/blocksToMarkdown.ts')
 
 after(() => server.close())
 
@@ -516,4 +524,99 @@ test('<br> stays editable and renders as a line break', async () => {
   const linked = breaks.escapeBreakTags(wiki.protectWikiReferences('See [[Workspace|Hello<br>there]].', 'Notes'))
   assert.match(linked, /Hello\\<br>there/)
   assert.equal(anchors.headingIdsForMarkdown('# Hello<br>World\n\n# Next\n').join(','), 'helloworld,next')
+})
+
+// The list cases use the HTML shape of BlockNote's `blocksToHTMLLossy`: item text
+// sits in a <p>, which is why the stock converter writes loose lists.
+const stockMarkdown = (html) =>
+  String(unified().use(rehypeParse, { fragment: true }).use(rehypeRemark).use(remarkGfm).use(remarkStringify).processSync(html))
+
+function outline(markdown) {
+  const strip = (node) => {
+    const { position: _position, spread: _spread, children, ...rest } = node
+    return children ? { ...rest, children: children.map(strip) } : rest
+  }
+  return strip(unified().use(remarkParse).use(remarkGfm).parse(markdown))
+}
+
+function looseHtml(markdown) {
+  const processor = unified().use(remarkParse).use(remarkGfm)
+  const tree = processor.parse(markdown)
+  const loosen = (node) => {
+    if (node.type === 'list' || node.type === 'listItem') node.spread = true
+    node.children?.forEach(loosen)
+  }
+  loosen(tree)
+  const html = unified().use(remarkRehype)
+  return unified().use(rehypeStringify).stringify(html.runSync(tree))
+}
+
+const li = (text, nested = '') => `<li><p class="bn-inline-content">${text}</p>${nested}</li>`
+const box = (text, checked) =>
+  `<li${checked ? ' data-checked="true"' : ''}><input type="checkbox"${checked ? ' checked=""' : ''}><p class="bn-inline-content"> ${text}</p></li>`
+const ul = (...items) => `<ul>${items.join('')}</ul>`
+const ol = (start, ...items) => `<ol${start === 1 ? '' : ` start="${start}"`}>${items.join('')}</ol>`
+
+const listCases = {
+  'nested bullets stay tight and use dashes': [
+    ul(li('a', ul(li('b'), li('c', ul(li('d'))))), li('e')),
+    '- a\n  - b\n  - c\n    - d\n- e\n',
+  ],
+  'numbered lists keep their start and nesting': [
+    ol(3, li('e', ol(1, li('f'))), li('g')),
+    '3. e\n   1. f\n4. g\n',
+  ],
+  'checkboxes keep their state beside plain items': [
+    ul(box('g', false), box('h', true), li('i', ul(box('j', false)))),
+    '- [ ] g\n- [x] h\n- i\n  - [ ] j\n',
+  ],
+  'code and a second paragraph stay inside their item': [
+    '<ul><li><p>a</p><pre><code class="language-js">x</code></pre><p>second</p></li><li><p>b</p></li></ul>',
+    '- a\n\n  ```js\n  x\n  ```\n\n  second\n- b\n',
+  ],
+  'neighbouring lists stay separate': [
+    ul(li('a'), li('b')) + ol(1, li('c'), li('d')) + ul(li('e')),
+    '- a\n- b\n\n1. c\n2. d\n\n- e\n',
+  ],
+  'an empty nested item does not turn its parent into a heading': [
+    ul(li('a', ul(li(''))), li('b')),
+    '- a\n\n  -\n- b\n',
+  ],
+  'a nested numbered list that does not start at 1 is not merged into the text': [
+    ul(li('b', ol(3, li('n'), li('o'))), li('c')),
+    '- b\n\n  3. n\n  4. o\n- c\n',
+  ],
+  'an empty nested numbered item is not merged into the text': [
+    ul(li('a', ol(1, li(''))), li('b')),
+    '- a\n\n  1.\n- b\n',
+  ],
+}
+
+for (const [name, [html, expected]] of Object.entries(listCases)) {
+  test(`lists: ${name}`, () => {
+    const saved = lists.htmlToMarkdown(html)
+    assert.equal(saved, expected)
+    assert.deepEqual(outline(saved), outline(stockMarkdown(html)))
+    assert.equal(lists.htmlToMarkdown(looseHtml(saved)), saved, 'saving again changes nothing')
+  })
+}
+
+test('lists: a thematic break stays --- and text is not escaped', () => {
+  const saved = lists.htmlToMarkdown('<p>a [[Workspace]] * b_c</p><hr><p>d</p>')
+  assert.equal(saved, 'a [[Workspace]] * b_c\n\n---\n\nd\n')
+  assert.equal(lists.htmlToMarkdown(looseHtml('a\n\n---\n\nd\n')), 'a\n\n---\n\nd\n')
+})
+
+test('lists: underline tags are dropped and video becomes an image link', () => {
+  assert.equal(lists.htmlToMarkdown('<p>a <u>under <strong>bold</strong></u> b</p>'), 'a under **bold** b\n')
+  assert.equal(lists.htmlToMarkdown('<p><video src="/v.mp4" title="clip"></video></p>'), '![clip](/v.mp4)\n')
+})
+
+// An empty line typed between two items exports as two lists with an empty
+// paragraph between them. Markdown drops the paragraph, leaving one list.
+test('lists: items split by an empty line keep the - bullet', () => {
+  assert.equal(lists.htmlToMarkdown(ul(li('a', ul(li('b')))) + '<p></p>' + ul(li('c'))), '- a\n  - b\n- c\n')
+  assert.equal(lists.htmlToMarkdown(ul(box('a', false)) + '<p></p><p></p>' + ul(li('c'))), '- [ ] a\n- c\n')
+  assert.equal(lists.htmlToMarkdown('<ul><li><p>a</p>' + ul(li('b')) + ul(li('c')) + '</li></ul>'), '- a\n  - b\n  - c\n')
+  assert.equal(lists.htmlToMarkdown(ul(li('a')) + '<p>between</p>' + ul(li('c'))), '- a\n\nbetween\n\n- c\n')
 })
