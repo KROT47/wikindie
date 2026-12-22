@@ -3,9 +3,9 @@ import { safeColor } from './colors'
 import { rowCenter, tableSize, type Point } from './geometry'
 import type { RelationEdgeType } from './RelationEdge'
 import { route } from './routing'
-import type { Highlight } from './selection'
+import type { Shown } from './selection'
 
-export function buildEdges(model: DbmlModel, layout: DbmlLayout, positions: Map<string, Point>, lit: Highlight | null): RelationEdgeType[] {
+export function buildEdges(model: DbmlModel, layout: DbmlLayout, positions: Map<string, Point>, shown: Shown): RelationEdgeType[] {
   const tables = new Map(model.tables.map((table) => [table.name, table]))
   const endKey = (end: DbmlRef['from']) => `${end.table}::${end.fields.join(',')}|`
 
@@ -24,14 +24,15 @@ export function buildEdges(model: DbmlModel, layout: DbmlLayout, positions: Map<
     if (!source || !target) return []
 
     const saved = layout.edges[ref.key]
-    const active = Boolean(lit?.refs.has(ref.id))
+    const active = shown.refs.has(ref.id)
     const own = safeColor(saved?.color) ?? safeColor(ref.color)
     return [{
       id: ref.id,
       type: 'relation',
       source: `table:${ends[0].table}`,
       target: `table:${ends[1].table}`,
-      className: active ? 'dbml-flow' : lit ? 'dbml-dim' : undefined,
+      className: active ? 'dbml-flow' : shown.bright ? 'dbml-dim' : undefined,
+      selectable: false,
       data: {
         route: route(source, target, saved, ref.from.table === ref.to.table),
         relations: [ends[0].relation, ends[1].relation],

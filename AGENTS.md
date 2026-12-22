@@ -42,8 +42,10 @@ When finishing a roadmap task (a `WK-*` card on the `Wikindie/Roadmap` board), d
 - Not pages: no frontmatter, page id, or MCP tools. Page APIs reject `.dbml` paths (`assertPagePath` in `lib/files.ts`); file access lives in `lib/dbmlFiles.ts` and `routes/dbml.ts`.
 - `lib/dbml.ts` turns `@dbml/core` output into the model the frontend draws. It has only type imports and a lazy `@dbml/core` import because the worker (`lib/dbmlWorker.ts`, used for large files) loads it without a TypeScript loader; keep it that way.
 - A comment containing `@generated` forbids write, move, and delete (checked against the file on disk); layout saves stay allowed. Text saved through the API has `@generated` rewritten to `generated`.
-- `<file>.dbml.layout.json` is shared with the dddbml editor extension. `serializeLayout` in `lib/dbmlLayout.ts` reproduces its format byte for byte (plus our `notes`), and table sizes in `components/dbml/geometry.ts` match its sizes; change neither alone. Nothing is written while the schema or the layout file cannot be parsed.
-- Diagram logic lives in pure modules under `components/dbml/` (`layout`, `routing`, `selection`, `positions`, `views`, `draft`) that `scripts/check-dbml.mjs` imports directly; put behavior there, not in the React components.
+- `<file>.dbml.layout.json` is shared with the dddbml editor extension. `serializeLayout` in `lib/dbmlLayout.ts` reproduces its format byte for byte (plus our `notes`), and table sizes in `components/dbml/geometry.ts` match its sizes; change neither alone. The one exception: composite keys are extra rows that dddbml does not draw, so such tables are taller here. Nothing is written while the schema or the layout file cannot be parsed.
+- `lib/dbmlMerge.ts` is the rule for applying a change to a layout, run by the server and, for what is on screen, by the frontend. It is the only backend module the frontend imports at run time: keep it free of Node APIs and of imports.
+- Diagram logic lives in pure modules under `components/dbml/` (`layout`, `routing`, `selection`, `positions`, `views`, `draft`, `canvas`, `history`, `hints`, `edges`, `geometry`) that `scripts/check-dbml.mjs` imports directly; put behavior there, not in the React components.
+- React Flow's own space-bar panning and node raising are off (`panActivationKeyCode`, `elevateNodesOnSelect`): the first still drags tables, the second draws their lines over other tables.
 
 ### Backend (Express 5)
 

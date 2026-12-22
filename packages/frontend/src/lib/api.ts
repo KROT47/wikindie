@@ -4,7 +4,7 @@ import type { DbmlError, DbmlModel } from '../../../backend/src/lib/dbml'
 import type { DbmlLayout, PositionChange } from '../../../backend/src/lib/dbmlLayout'
 
 export type * from '../../../backend/src/lib/dbml'
-export type { DbmlLayout, EdgeLayout, PositionChange } from '../../../backend/src/lib/dbmlLayout'
+export type { DbmlLayout, EdgeLayout, EdgeRoute, PositionChange } from '../../../backend/src/lib/dbmlLayout'
 
 export interface MarkdownFile {
   content: string

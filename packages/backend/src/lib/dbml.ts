@@ -167,7 +167,10 @@ function toModel(database: any): DbmlModel {
         }),
       ),
       indexes,
-      checks: table.checks.map((check: any) => compact({ name: check.name, expression: check.expression })),
+      // A check written on a column belongs to the table as much as one in `checks`.
+      checks: [...table.checks, ...table.fields.flatMap((field: any) => field.checks ?? [])].map((check: any) =>
+        compact({ name: check.name, expression: check.expression }),
+      ),
     })
   })
 

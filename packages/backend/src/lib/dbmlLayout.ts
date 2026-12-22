@@ -3,31 +3,11 @@
 
 import fs from 'node:fs/promises'
 import { AppError } from './errors.js'
+import { mergeLayout, type DbmlLayout, type EdgeLayout, type EdgeRoute, type Point, type PositionChange, type Positions } from './dbmlMerge.js'
 import { safePath } from './files.js'
 
-export interface Point {
-  x: number
-  y: number
-}
-
-export interface EdgeLayout {
-  auto?: boolean
-  color?: string
-  sourceSide?: string
-  targetSide?: string
-  dx?: number
-  dy?: number
-  waypoints?: Point[]
-}
-
-export interface DbmlLayout {
-  version: number
-  edgeRouting?: number
-  tables: Record<string, Point & { color?: string }>
-  groups: Record<string, { color?: string; collapsed?: boolean; hidden?: boolean }>
-  edges: Record<string, EdgeLayout>
-  notes: Record<string, Point>
-}
+export { mergeLayout }
+export type { DbmlLayout, EdgeLayout, EdgeRoute, Point, PositionChange, Positions }
 
 export const emptyLayout = (): DbmlLayout => ({ version: 1, tables: {}, groups: {}, edges: {}, notes: {} })
 
@@ -107,17 +87,6 @@ export async function readLayout(dbmlPath: string): Promise<{ layout: DbmlLayout
   }
 }
 
-export interface Positions {
-  tables?: Record<string, Point>
-  notes?: Record<string, Point>
-}
-
-/** `moved` was dragged by the user; `placed` is where the other nodes happen to be. */
-export interface PositionChange {
-  moved: Positions
-  placed: Positions
-}
-
 export function parseChange(body: unknown): PositionChange {
   const invalid = () => new AppError(400, 'Invalid positions')
   const positions = (value: unknown): Positions => {
@@ -132,51 +101,19 @@ export function parseChange(body: unknown): PositionChange {
       )
     return { tables: kind(value.tables), notes: kind(value.notes) }
   }
-  if (!isRecord(body)) throw invalid()
-  return { moved: positions(body.moved), placed: positions(body.placed) }
-}
-
-const own = <T>(record: Record<string, T> | undefined, name: string) => (record && Object.hasOwn(record, name) ? record[name] : undefined)
-
-/**
- * Applies dragged positions to the file's layout. Positions already on disk win
- * over merely placed ones, so edits made by dddbml or git are not overwritten.
- */
-export function mergeLayout(layout: DbmlLayout, change: PositionChange, model: { tables: { name: string }[]; notes: { name: string }[] }): DbmlLayout {
-  const merge = <T extends Point>(names: string[], saved: Record<string, T>, moved?: Record<string, Point>, placed?: Record<string, Point>) =>
-    Object.fromEntries(
-      names.flatMap((name) => {
-        const before = own(saved, name)
-        const at = own(moved, name) ?? before ?? own(placed, name)
-        return at ? [[name, { ...before, x: at.x, y: at.y }]] : []
+  const routes = (value: unknown) => {
+    if (!isRecord(value)) throw invalid()
+    return Object.fromEntries(
+      Object.entries(value).map(([key, item]): [string, EdgeRoute | null] => {
+        if (item === null) return [key, null]
+        if (!isRecord(item)) throw invalid()
+        const { color: _color, ...route } = edgeLayout(item)
+        return [key, route]
       }),
-    ) as Record<string, T>
-
-  const tableNames = model.tables.map((table) => table.name)
-  const tables = merge(tableNames, layout.tables, change.moved.tables, change.placed.tables)
-  const notes = merge(model.notes.map((note) => note.name), layout.notes, change.moved.notes, change.placed.notes)
-
-  const shifted = new Set(
-    tableNames.filter((name) => {
-      const at = own(change.moved.tables, name)
-      const before = own(layout.tables, name)
-      return at && (!before || before.x !== at.x || before.y !== at.y)
-    }),
-  )
-  const known = new Set(tableNames)
-  const edges = Object.fromEntries(
-    Object.entries(layout.edges).flatMap(([key, edge]) => {
-      // `dep:` lines belong to dddbml features that are not drawn here.
-      if (key.startsWith('dep:')) return [[key, edge]]
-      const ends = key.split('|').map((end) => end.split('::')[0])
-      if (ends.some((name) => !known.has(name))) return []
-      // Bends computed by dddbml no longer fit a table that has moved.
-      if (!edge.auto || !ends.some((name) => shifted.has(name))) return [[key, edge]]
-      return edge.color ? [[key, { color: edge.color }]] : []
-    }),
-  )
-
-  return { ...layout, tables, notes, edges }
+    )
+  }
+  if (!isRecord(body)) throw invalid()
+  return { moved: positions(body.moved), placed: positions(body.placed), ...(body.edges === undefined ? {} : { edges: routes(body.edges) }) }
 }
 
 const byName = ([a]: [string, unknown], [b]: [string, unknown]) => (a < b ? -1 : a > b ? 1 : 0)

@@ -29,14 +29,20 @@ export const defaultSpaceFiles: DefaultSpaceFile[] = [
   {
     // Not a page, so no frontmatter.
     relativePath: 'Workspace/Example Schema.dbml',
-    content: `// An example schema: the data of a small online game.
-// Preview draws it and Edit shows this text. Drag the tables to arrange them;
-// their positions are saved next to this file, in a .layout.json file.
+    content: `// An example schema: the data of a small online game, written to show what a
+// .dbml file can say. Preview draws it and Edit shows this text.
+//
+// Hover a table header or a field for details, hover or click to follow
+// relations, and switch the views above the diagram. Drag tables to arrange
+// them; their positions are saved next to this file, in a .layout.json file.
 
-TablePartial timestamps {
-  created_at timestamp [not null, default: \`now()\`]
-  updated_at timestamp
+// The project block is accepted but not drawn.
+Project example_game {
+  database_type: 'PostgreSQL'
+  Note: 'The example workspace schema'
 }
+
+// ---------- Enums ----------
 
 Enum item_rarity {
   common
@@ -45,30 +51,139 @@ Enum item_rarity {
 }
 
 Enum order_status {
-  pending
+  pending [note: 'Waiting for the payment']
   paid [note: 'Items are delivered']
   refunded
+  cancelled
 }
 
-Table players [headercolor: #3498DB, note: 'One row per account'] {
+// Quotes allow spaces, in the name and in the values.
+Enum "friend state" {
+  "request sent" [note: 'Waiting for an answer']
+  accepted
+  blocked
+}
+
+// ---------- TablePartial: fields, indexes and checks that tables share ----------
+
+TablePartial timestamps {
+  created_at timestamptz [not null, default: \`now()\`, note: 'Set by the database']
+  updated_at timestamptz
+}
+
+TablePartial soft_delete {
+  deleted_at timestamptz [null, default: null]
+
+  indexes {
+    deleted_at
+  }
+}
+
+// A partial can bring a header color and checks too.
+TablePartial titled [headercolor: #8E44AD] {
+  title varchar(80) [not null]
+
+  checks {
+    \`length(title) > 0\` [name: 'title_not_empty']
+  }
+}
+
+// ---------- Accounts ----------
+
+Table players as P [headercolor: #3498DB] {
   id int [pk, increment]
-  email varchar(255) [unique, not null]
+  email varchar(255) [unique, not null, note: 'Used to sign in']
   nickname varchar(32) [not null]
-  invited_by int [ref: > players.id, note: 'Referral']
+  // \`>?\`: the referenced side is optional, a player may have no referrer.
+  invited_by int [null, ref: >? players.id, note: 'Referral']
+  // A check can sit on a column.
+  balance decimal(12,2) [not null, default: 0, check: \`balance >= 0\`]
+  age int [check: \`age >= 13\`, check: \`age < 120\`]
+  score int [default: -1]
+  rating "double precision" [default: 1.5]
+  banned boolean [not null, default: false]
+  tags text[]
   ~timestamps
+  ~soft_delete
+
+  indexes {
+    (\`lower(email)\`) [unique, name: 'email_any_case']
+    nickname [type: hash]
+    (banned, created_at) [type: btree, name: 'banned_by_date', note: 'For moderation']
+  }
+
+  Note: '''
+    One row per account. Everything a person owns hangs off this table.
+    - email signs in
+    - invited_by points at another player
+  '''
 }
 
+// \`-\` is one to one.
 Table profiles {
   player_id int [pk]
   avatar_url varchar
-  bio text
+  bio text [note: '''
+    Shown on the public page.
+    Line breaks are kept.
+  ''']
+  language varchar(8) [default: 'en']
 }
+
+// Two relations to the same table: many to many through a table of its own.
+Table friendships {
+  player_id int [not null]
+  friend_id int [not null]
+  state "friend state" [not null, default: 'request sent']
+  ~timestamps
+
+  indexes {
+    (player_id, friend_id) [pk]
+  }
+
+  checks {
+    \`player_id <> friend_id\` [name: 'not_yourself']
+  }
+}
+
+// ---------- Social ----------
+
+Table guilds {
+  id int [primary key, increment]
+  ~titled
+  motto varchar
+}
+
+Table guild_members {
+  guild_id int
+  player_id int
+  role varchar(16) [not null, default: 'member']
+
+  indexes {
+    (guild_id, player_id) [pk]
+    (player_id, role)
+  }
+}
+
+Table messages {
+  id bigint [pk, increment]
+  sender_id int [not null]
+  recipient_id int
+  reply_to bigint [ref: >? messages.id, note: 'Self reference']
+  body text [not null]
+  ~timestamps
+  ~soft_delete
+}
+
+// ---------- Game ----------
 
 Table characters {
   id int [pk, increment]
   player_id int [not null]
   name varchar(32) [not null]
   level int [not null, default: 1]
+  // \`?>?\`: both sides are optional.
+  mount_id int [ref: ?>? mounts.id]
 
   indexes {
     (player_id, name) [unique, name: 'one_name_per_player']
@@ -79,18 +194,25 @@ Table characters {
   }
 }
 
-Table items {
+Table mounts {
+  id int [pk, increment]
+  ~titled
+  speed int [not null, default: 10]
+}
+
+Table items [headercolor: #16A085, note: 'The catalog'] {
   id int [pk, increment]
   title varchar [not null]
   rarity item_rarity [not null, default: 'common']
   price decimal(10,2)
+  attributes jsonb [default: \`'{}'::jsonb\`]
 }
 
 // A composite primary key: one row per character and item.
 Table inventory {
   character_id int
   item_id int
-  quantity int [not null, default: 1]
+  quantity int [not null, default: 1, check: \`quantity > 0\`]
 
   indexes {
     (character_id, item_id) [pk]
@@ -108,6 +230,15 @@ Table equipment {
   }
 }
 
+// Linked to players many to many, without a table in between.
+Table achievements {
+  id int [pk, increment]
+  ~titled
+  points int [not null, default: 10]
+}
+
+// ---------- Shop ----------
+
 Table orders [note: 'Shop purchases'] {
   id int [pk, increment]
   player_id int [not null]
@@ -124,6 +255,25 @@ Table order_lines {
     (order_id, item_id) [pk]
   }
 }
+
+// At most one payment for an order.
+Table payments {
+  id uuid [pk, default: \`gen_random_uuid()\`]
+  order_id int [not null, unique]
+  amount decimal(10,2) [not null]
+  provider_reference varchar
+}
+
+// Quotes allow spaces in table and field names.
+Table "gift cards" {
+  code varchar(16) [pk]
+  "sent by" int [ref: >? players.id]
+  "claimed by" int [ref: >? players.id]
+  amount decimal(8,2) [not null]
+  "expires at" date
+}
+
+// ---------- Other database schemas ----------
 
 // A name like auth.sessions puts a table in another database schema.
 // Tables written without one are in \`public\`.
@@ -146,43 +296,89 @@ Table auth.identities [note: 'Ways to sign in'] {
 Table auth.sessions {
   id uuid [pk]
   player_id int [not null]
-  expires_at timestamp [not null]
+  ip inet
+  expires_at timestamptz [not null]
 }
 
 Table analytics.events {
   id bigint [pk, increment]
   session_id uuid
   name varchar(64) [not null]
-  happened_at timestamp [not null]
+  happened_at timestamptz [not null]
 }
 
-Ref: auth.identities.player_id > players.id [delete: cascade]
-Ref: auth.sessions.player_id > players.id [delete: cascade]
-Ref: analytics.events.session_id > auth.sessions.id [delete: set null]
+// A table with no relations at all.
+Table audit.log {
+  id bigint [pk, increment]
+  action varchar(64) [not null]
+  payload jsonb
+  matrix int[][]
+  at timestamptz [not null, default: \`now()\`]
+}
+
+// ---------- Relations ----------
+// \`>\` many to one, \`<\` one to many, \`-\` one to one, \`<>\` many to many.
+// A \`?\` on a side means there may be none on that side.
+// Names, actions and notes of a relation are accepted but not drawn; colors are.
+
 Ref: profiles.player_id - players.id [delete: cascade]
+Ref: players.id < friendships.player_id [delete: cascade, update: cascade]
+Ref: friendships.friend_id > players.id [delete: cascade, color: #E91E63]
+
+Ref guild_of_member {
+  guild_members.guild_id > guilds.id [delete: cascade]
+}
+Ref: guild_members.player_id > players.id [delete: cascade]
+
+Ref: messages.sender_id > players.id [delete: restrict, note: 'Who wrote it']
+// \`>?\`: a message to a whole guild has no single recipient.
+Ref: messages.recipient_id >? players.id [delete: set null]
+
 Ref: characters.player_id > players.id [delete: cascade]
 Ref: inventory.character_id > characters.id [delete: cascade]
-Ref: inventory.item_id > items.id
+Ref: inventory.item_id > items.id [delete: restrict, update: no action]
 Ref: equipment.(character_id, item_id) > inventory.(character_id, item_id) [delete: cascade]
-Ref: orders.player_id > players.id
+Ref: achievements.id <> players.id
+
+Ref: orders.player_id > players.id [update: cascade]
 Ref: order_lines.order_id > orders.id [delete: cascade]
-Ref: order_lines.item_id > items.id
+Ref: order_lines.item_id > items.id [delete: set default, color: #E67E22]
+// \`?-\`: an order has no payment or one.
+Ref: payments.order_id ?- orders.id
+
+// \`?>\`: a player may have never signed in this way.
+Ref: auth.identities.player_id ?> players.id [delete: cascade]
+Ref: auth.sessions.player_id ?> players.id [delete: cascade]
+Ref: analytics.events.session_id >? auth.sessions.id [delete: set null]
+
+// ---------- Groups, sticky notes and views ----------
 
 TableGroup accounts [color: #D6EAF8, note: 'Who plays'] {
   players
   profiles
+  friendships
+}
+
+TableGroup social [color: #FADBD8, note: 'Who they play with'] {
+  guilds
+  guild_members
+  messages
 }
 
 TableGroup game [color: #D5F5E3, note: 'What they own'] {
   characters
+  mounts
+  items
   inventory
   equipment
-  items
+  achievements
 }
 
 TableGroup shop [color: #FDEBD0, note: 'What they buy'] {
   orders
   order_lines
+  payments
+  "gift cards"
 }
 
 TableGroup access [color: #E8DAEF, note: 'How they get in'] {
@@ -190,14 +386,40 @@ TableGroup access [color: #E8DAEF, note: 'How they get in'] {
   auth.sessions
 }
 
+// Without a color.
+TableGroup history {
+  analytics.events
+  audit.log
+}
+
 Note hints {
-  'Click a table or a foreign key field to follow its relations.'
+  'Click a table or a foreign key field to keep its relations lit.'
+}
+
+Note markers {
+  '''
+  Line ends:
+  | one      o| none or one
+  < many     o< none or many
+  '''
 }
 
 DiagramView play {
   TableGroups {
     accounts
     game
+  }
+}
+
+DiagramView community {
+  TableGroups {
+    social
+  }
+  Tables {
+    players
+  }
+  Notes {
+    markers
   }
 }
 
@@ -216,9 +438,24 @@ DiagramView purchases {
     players
     orders
     order_lines
+    payments
     items
+    "gift cards"
   }
 }
+
+DiagramView everything_with_notes {
+  Tables { * }
+  Notes { * }
+}
+
+// Records and Dep blocks are accepted, but the diagram does not draw them.
+records items(id, title, rarity) {
+  1, 'Wooden sword', 'common'
+  2, 'Sun blade', 'legendary'
+}
+
+Dep: analytics.events -> audit.log
 `,
   },
   {

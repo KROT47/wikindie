@@ -1,6 +1,6 @@
 {
   "name": "@wikindie/frontend",
-  "version": "0.7.19",
+  "version": "0.7.20",
   "type": "module",
   "scripts": {
     "dev": "vite --host 0.0.0.0",
@@ -13,6 +13,7 @@
     "@blocknote/react": "^0.50.0",
     "@blocknote/shadcn": "^0.50.0",
     "@emoji-mart/data": "^1.2.1",
+    "@floating-ui/react": "^0.27.19",
     "@tailwindcss/vite": "^4.0.0",
     "@xyflow/react": "^13.1.0",
     "dompurify": "^3.4.17",

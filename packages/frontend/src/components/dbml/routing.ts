@@ -82,6 +82,17 @@ export function route(source: RouteEnd, target: RouteEnd, layout?: EdgeLayout, s
   return { points, sourceSide, targetSide }
 }
 
+/** Crow's foot notation at the end of a line, drawn outwards from the table side. */
+export function marker(at: Point, side: Side, relation: string) {
+  const step = (distance: number) => at.x + outward(side) * distance
+  const many = relation.endsWith('*')
+  const end = many ? `M${step(0)},${at.y - 5} L${step(9)},${at.y} L${step(0)},${at.y + 5}` : `M${step(7)},${at.y - 5} V${at.y + 5}`
+  if (!relation.startsWith('0..')) return end
+  // A circle beyond the foot or the bar: there may be none.
+  const sweep = outward(side) * 6
+  return `${end} M${step(11)},${at.y} a3,3 0 1,0 ${sweep},0 a3,3 0 1,0 ${-sweep},0`
+}
+
 /** An SVG path through the points, with rounded corners. */
 export function roundedPath(points: Point[], radius = 8) {
   if (!points.length) return ''

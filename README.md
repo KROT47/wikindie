@@ -129,12 +129,16 @@ WIKINDIE_URL=http://localhost:5173 node scripts/check-mermaid.mjs
 
 Put a [DBML](https://dbml.dbdiagram.io/) file anywhere in the workspace and it appears in the page tree. **Preview** draws it; **Edit** shows the text.
 
-- Tables show keys, unique and not-null markers, and notes; hover for defaults, enum values, indexes, and checks. `TableGroup` frames, header colors, sticky notes, and `DiagramView` switching are supported.
-- Two fingers pan, a pinch zooms, and there is a minimap. Click a table to animate all of its relations, or a foreign key field for its own; dashes run from the primary key to the foreign key. Escape or a click on the background clears the selection.
-- Drag tables and notes to arrange them. Positions are saved to `schema.dbml.layout.json` next to the file, in the format of the [dddbml](https://marketplace.visualstudio.com/items?itemName=twulfz.dddbml) editor extension, so both can share it (dddbml drops the sticky note positions). Readonly users can move tables, but nothing is saved.
+- Tables show keys, unique and not-null markers, and notes, with composite keys listed under the fields. `TableGroup` frames, header colors, sticky notes, and `DiagramView` switching are supported.
+- Hover a table header or a field for a popover with its note, indexes, check constraints, default, or enum values. It stays while the pointer is on it. Tables and fields with nothing more to say have none.
+- Hovering animates relations: all of a table's, or a foreign key's own; dashes run from the primary key to the foreign key. A click keeps them lit and dims the rest, `Cmd`/`Ctrl` + click adds tables, and Escape or a click on the background clears the selection.
+- The panel under the diagram switches between two modes. In selection mode (the default) dragging empty canvas draws a selection box, and selected tables and notes move together. In pan mode dragging moves the canvas; holding the space bar does the same for a moment. Two fingers pan and a pinch zooms in both.
+- Auto layout (press twice) arranges the whole schema again and drops saved line bends, keeping colors. Undo and redo step through drags and auto layouts; the history is kept by the browser, per schema.
+- Positions are saved to `schema.dbml.layout.json` next to the file, in the format of the [dddbml](https://marketplace.visualstudio.com/items?itemName=twulfz.dddbml) editor extension, so both can share it (dddbml drops the sticky note positions). Readonly users and guests can arrange tables, but nothing is saved.
+- Tables move only in **All tables**. In a `DiagramView`, auto layout, undo, and redo are off.
 - Editors can change, rename, move, and delete schema files; deleting needs the admin role, as for pages. The diagram itself never changes the schema.
 - A file with `@generated` in a comment belongs to its generator: Wikindie will not edit, rename, move, or delete it, and only saves its layout. Typing `@generated` in the editor is turned into `generated`, so protection can only be added outside Wikindie.
-- `Records` and `Dep` blocks are accepted but not shown. `use` imports from other files are not supported.
+- The `Project` block, `Records`, `Dep`, and the name, actions, and note of a relation are accepted but not shown. `use` imports from other files are not supported.
 
 ```bash
 node scripts/check-dbml.mjs

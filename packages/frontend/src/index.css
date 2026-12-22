@@ -552,15 +552,56 @@ body.wikindie-resizing * {
   --xy-controls-button-color: var(--color-text);
   --xy-controls-button-border-color: var(--color-border);
   --xy-attribution-background-color: transparent;
+  --xy-selection-background-color: var(--color-accent-soft);
+  --xy-selection-border: 1px solid var(--color-accent);
 }
 
-/* A hovered table's details must cover its neighbours. */
-.react-flow__node:hover {
-  z-index: 1000 !important;
+/* The table or note under the pointer, and the selected ones. */
+.dbml-node:hover {
+  outline: 1px solid var(--color-accent);
 }
 
-.react-flow__node-group-frame:hover {
-  z-index: -1 !important;
+.dbml-node.dbml-selected {
+  outline: 3px solid var(--color-accent);
+}
+
+/* The selected tables move together without a box around them. */
+.react-flow__nodesselection {
+  display: none;
+}
+
+.dbml-select .react-flow__pane,
+.dbml-select .react-flow__pane::before {
+  cursor: default;
+}
+
+.dbml-pan .react-flow__pane,
+.dbml-pan .react-flow__pane::before,
+.dbml-pan .react-flow__node,
+.dbml-pan .react-flow__node * {
+  cursor: grab;
+}
+
+.dbml-pan .react-flow__pane.dragging,
+.dbml-pan .react-flow__pane.dragging::before,
+.dbml-pan .react-flow__pane.dragging * {
+  cursor: grabbing;
+}
+
+/* On a narrow canvas the minimap moves up, out of the way of the panel. */
+.dbml-canvas {
+  container-type: inline-size;
+}
+
+@container (max-width: 640px) {
+  .dbml-canvas .react-flow__minimap {
+    margin-bottom: 4rem;
+  }
+
+  .dbml-canvas .react-flow__minimap svg {
+    width: 120px;
+    height: 90px;
+  }
 }
 
 .react-flow__edge.dbml-dim {

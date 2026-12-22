@@ -23,9 +23,19 @@ export interface Size {
 
 export type Rect = Point & Size
 
-export const tableSize = (table: { fields: unknown[] }): Size => ({
+interface Sized {
+  fields: unknown[]
+  indexes: { columns: string[] }[]
+}
+
+/** Indexes over several columns, which the fields themselves cannot show. */
+export const compositeKeys = (table: Pick<Sized, 'indexes'>) =>
+  table.indexes.filter((index) => index.columns.length > 1).map((index) => `(${index.columns.join(', ')})`)
+
+/** Composite keys are rows under the fields. dddbml does not draw them. */
+export const tableSize = (table: Sized): Size => ({
   width: TABLE_WIDTH,
-  height: BORDER_TOP + HEADER_HEIGHT + ROWS_PADDING + table.fields.length * ROW_HEIGHT + BORDER_BOTTOM,
+  height: BORDER_TOP + HEADER_HEIGHT + ROWS_PADDING + (table.fields.length + compositeKeys(table).length) * ROW_HEIGHT + BORDER_BOTTOM,
 })
 
 /** The vertical middle of a field row, from the top of its table. */

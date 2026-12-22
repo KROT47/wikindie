@@ -8,7 +8,7 @@ import fs from 'node:fs/promises'
 import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
-import { after, before, describe, test } from 'node:test'
+import { after, before, describe, mock, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { register } from 'tsx/esm/api'
 
@@ -25,8 +25,12 @@ const dbmlLayout = await import('../packages/backend/src/lib/dbmlLayout.ts')
 const geometry = await import('../packages/frontend/src/components/dbml/geometry.ts')
 const arrangement = await import('../packages/frontend/src/components/dbml/layout.ts')
 const routing = await import('../packages/frontend/src/components/dbml/routing.ts')
-const { highlight } = await import('../packages/frontend/src/components/dbml/selection.ts')
-const { allPositions, positionChange } = await import('../packages/frontend/src/components/dbml/positions.ts')
+const { highlight, pickNode, selectionsOf, shownHighlight } = await import('../packages/frontend/src/components/dbml/selection.ts')
+const { buildEdges } = await import('../packages/frontend/src/components/dbml/edges.ts')
+const history = await import('../packages/frontend/src/components/dbml/history.ts')
+const canvas = await import('../packages/frontend/src/components/dbml/canvas.ts')
+const hints = await import('../packages/frontend/src/components/dbml/hints.ts')
+const { positionChange } = await import('../packages/frontend/src/components/dbml/positions.ts')
 const { viewModel } = await import('../packages/frontend/src/components/dbml/views.ts')
 const { createDraft } = await import('../packages/frontend/src/components/dbml/draft.ts')
 
@@ -119,6 +123,12 @@ describe('parsing', () => {
       { name: 'money', tables: ['billing.invoices', 'billing.lines'], notes: [] },
       { name: 'people', tables: ['public.users', 'public.Profile'], notes: ['todo'] },
     ])
+  })
+
+  test('checks written on a column are listed with the table ones', async () => {
+    const source = 'Table a {\n  q int [check: `q > 0`, check: `q < 9`]\n\n  checks {\n    `q <> 5` [name: \'not_five\']\n  }\n}\n'
+    const { model: checked } = await dbml.parseDbml(source)
+    assert.deepEqual(checked.tables[0].checks, [{ name: 'not_five', expression: 'q <> 5' }, { expression: 'q > 0' }, { expression: 'q < 9' }])
   })
 
   test('errors come back with a line and a column instead of a model', async () => {
@@ -232,6 +242,54 @@ describe('starter workspace', () => {
     assert.ok(model.groups.length && model.views.length && model.notes.length && model.enums.length)
     assert.ok(model.tables.length >= 5 && model.refs.length >= model.tables.length - 1)
   })
+
+  test('the example schema shows every variant the diagram draws', async () => {
+    const { defaultSpaceFiles } = await import('../packages/backend/src/lib/defaultSpace.ts')
+    const { content } = defaultSpaceFiles.find((file) => file.relativePath.endsWith('.dbml'))
+    const { model } = await dbml.parseDbml(content)
+    const some = (items, what, check) => assert.ok(items.some(check), `the example has no ${what}`)
+    const { tables, refs, enums, groups, notes, views } = model
+    const fields = tables.flatMap((table) => table.fields)
+    const indexes = tables.flatMap((table) => table.indexes)
+
+    const relations = new Set(refs.flatMap((ref) => [ref.from.relation, ref.to.relation]))
+    assert.deepEqual([...relations].sort(), ['*', '0..*', '0..1', '1'])
+    some(refs, 'many-to-many relation', (ref) => ref.from.relation.endsWith('*') && ref.to.relation.endsWith('*'))
+    some(refs, 'self reference', (ref) => ref.from.table === ref.to.table)
+    some(refs, 'composite foreign key', (ref) => ref.to.fields.length > 1)
+    some(refs, 'colored relation', (ref) => ref.color)
+    some(refs, 'named relation', (ref) => ref.name)
+    for (const action of ['cascade', 'restrict', 'set null', 'set default', 'no action']) some(refs, `"${action}" action`, (ref) => ref.onDelete === action || ref.onUpdate === action)
+
+    some(tables, 'alias', (table) => table.alias)
+    some(tables, 'header color', (table) => table.headerColor)
+    some(tables, 'quoted name', (table) => table.table.includes(' '))
+    some(tables, 'other schema', (table) => table.schema !== 'public')
+    some(tables, 'multi-line note', (table) => table.note?.includes('\n'))
+    some(tables, 'check constraint', (table) => table.checks.length > 1)
+    some(tables, 'table without relations', (table) => !refs.some((ref) => [ref.from.table, ref.to.table].includes(table.name)))
+
+    some(fields, 'array type', (field) => field.type.endsWith('[]'))
+    some(fields, 'quoted type', (field) => field.type.includes(' '))
+    some(fields, 'auto increment', (field) => field.increment)
+    some(fields, 'multi-line note', (field) => field.note?.includes('\n'))
+    for (const value of [/^'/, /^-?\d/, /^`/, /^(true|false)$/]) some(fields, `default like ${value}`, (field) => value.test(field.default ?? ''))
+    some(fields, 'enum field', (field) => field.enumName)
+
+    some(indexes, 'expression index', (index) => index.columns.some((column) => column.startsWith('`')))
+    some(indexes, 'composite key', (index) => index.columns.length > 1 && index.pk)
+    some(indexes, 'hash index', (index) => index.type === 'hash')
+    some(indexes, 'index note', (index) => index.note)
+
+    some(enums, 'enum in a schema', (item) => item.name.includes('.'))
+    some(enums, 'value with a note', (item) => item.values.some((value) => value.note))
+    some(enums, 'value with a space', (item) => item.values.some((value) => value.name.includes(' ')))
+    some(groups, 'group without a color', (group) => !group.color)
+    some(groups, 'colored group with a note', (group) => group.color && group.note)
+    assert.ok(notes.length > 1 && views.length > 3)
+    some(views, 'view with notes', (view) => view.notes.length)
+    assert.ok(views.every((view) => view.tables.length), 'a view shows no tables')
+  })
 })
 
 describe('the example schema under npm run dev', () => {
@@ -323,6 +381,16 @@ describe('relation lines', () => {
     assert.match(routing.roundedPath(bent.points), /^M240,40 .*L400,260$/)
   })
 
+  test('end markers tell one, many and whether there may be none', () => {
+    const draw = (relation) => routing.marker({ x: 100, y: 10 }, 'right', relation)
+    const foot = 'M100,5 L109,10 L100,15'
+    const bar = 'M107,5 V15'
+    assert.equal(draw('*'), foot)
+    assert.equal(draw('1'), bar)
+    assert.ok(draw('0..1').startsWith(bar) && draw('0..1').includes('a3,3'))
+    assert.ok(draw('0..*').startsWith(foot) && draw('0..*').includes('a3,3'))
+  })
+
   test('a selection lights the relations of a table, or of one foreign key', () => {
     assert.equal(highlight(model, null), null)
     const users = highlight(model, { table: 'public.users' })
@@ -337,6 +405,80 @@ describe('relation lines', () => {
     // A field with no relation of its own stands for its table.
     assert.equal(highlight(model, { table: 'public.users', field: 'id' }).refs.size, 2)
     assert.deepEqual([...highlight(model, { table: 'billing.lines', field: 'label' }).tables].sort(), ['billing.invoices', 'billing.lines'])
+  })
+
+  const toProfile = () => model.refs.find((ref) => [ref.from.table, ref.to.table].includes('public.Profile'))
+  const toInvoices = () => model.refs.find((ref) => ref.to.table === 'billing.invoices')
+  const toLines = () => model.refs.find((ref) => ref.to.table === 'billing.lines')
+
+  test('hovering lights relations without dimming anything', () => {
+    const shown = shownHighlight(model, [], { table: 'billing.invoices', field: 'owner' })
+    assert.deepEqual([...shown.refs], [toInvoices().id])
+    assert.deepEqual([...shown.fields.get('public.users')], ['id'])
+    assert.equal(shown.bright, null)
+    assert.equal(shownHighlight(model, [], { table: 'billing.invoices' }).refs.size, 2)
+    assert.equal(shownHighlight(model, [], null).refs.size, 0)
+  })
+
+  test('what is selected stays lit whatever is hovered, and both layers are shown', () => {
+    const selected = [{ table: 'public.Profile' }]
+    const alone = shownHighlight(model, selected, null)
+    assert.deepEqual([...alone.refs], [toProfile().id])
+    assert.deepEqual([...alone.bright].sort(), ['public.Profile', 'public.users'])
+
+    const both = shownHighlight(model, selected, { table: 'billing.lines' })
+    assert.deepEqual([...both.refs].sort(), [toProfile().id, toLines().id].sort())
+    assert.deepEqual([...both.bright].sort(), ['billing.invoices', 'billing.lines', 'public.Profile', 'public.users'])
+    assert.deepEqual([...both.fields.get('public.Profile')], ['userId'])
+    assert.deepEqual([...both.fields.get('billing.lines')], ['tenant', 'number'])
+  })
+
+  test('a foreign key whose other table a view hides lights nothing else instead', () => {
+    const money = viewModel(model, 'money')
+    const shown = shownHighlight(money, [{ table: 'billing.invoices', field: 'owner' }], null, model)
+    assert.deepEqual([...shown.refs], [])
+    assert.deepEqual([...shown.bright], ['billing.invoices'])
+    assert.equal(shownHighlight(money, [{ table: 'billing.invoices', field: 'tenant' }], null, model).refs.size, 1)
+  })
+
+  test('several selected tables light the relations of all of them', () => {
+    const shown = shownHighlight(model, [{ table: 'public.Profile' }, { table: 'billing.lines' }], null)
+    assert.deepEqual([...shown.refs].sort(), [toProfile().id, toLines().id].sort())
+  })
+
+  test('edges are animated when lit, and dimmed only by a selection', () => {
+    const layout = { tables: {}, groups: {}, edges: {} }
+    const positions = new Map(model.tables.map((table, index) => [table.name, { x: index * 400, y: 0 }]))
+    const classes = (shown) => new Map(buildEdges(model, layout, positions, shown).map((edge) => [edge.id, edge.className]))
+    const hovered = classes(shownHighlight(model, [], { table: 'billing.lines' }))
+    assert.equal(hovered.get(toLines().id), 'dbml-flow')
+    assert.equal(hovered.get(toProfile().id), undefined)
+    const selected = classes(shownHighlight(model, [{ table: 'public.Profile' }], { table: 'billing.lines' }))
+    assert.equal(selected.get(toProfile().id), 'dbml-flow')
+    assert.equal(selected.get(toLines().id), 'dbml-flow')
+    assert.equal(selected.get(toInvoices().id), 'dbml-dim')
+  })
+
+  test('a click selects one thing, a modified click adds or removes a table', () => {
+    const none = { nodes: [] }
+    const row = pickNode(none, { id: 'table:a', field: 'id' }, false)
+    assert.deepEqual(row, { nodes: ['table:a'], field: { table: 'a', name: 'id' } })
+    // Clicking the selection again clears it.
+    assert.deepEqual(pickNode(row, { id: 'table:a', field: 'id' }, false), none)
+    assert.deepEqual(pickNode(row, { id: 'table:a' }, false), { nodes: ['table:a'] })
+    const two = pickNode(row, { id: 'note:todo' }, true)
+    assert.deepEqual(two, { nodes: ['table:a', 'note:todo'] })
+    assert.deepEqual(pickNode(two, { id: 'table:a' }, true), { nodes: ['note:todo'] })
+    // A plain click on one of several leaves only that one.
+    assert.deepEqual(pickNode(two, { id: 'table:a' }, false), { nodes: ['table:a'] })
+  })
+
+  test('a clicked row counts only while its table is the one selected table', () => {
+    const field = { table: 'a', name: 'id' }
+    assert.deepEqual(selectionsOf({ nodes: ['table:a', 'note:todo'], field }), [{ table: 'a', field: 'id' }])
+    assert.deepEqual(selectionsOf({ nodes: ['table:a', 'table:b'], field }), [{ table: 'a' }, { table: 'b' }])
+    assert.deepEqual(selectionsOf({ nodes: ['table:b'], field }), [{ table: 'b' }])
+    assert.deepEqual(selectionsOf({ nodes: ['note:todo'] }), [])
   })
 })
 
@@ -435,6 +577,42 @@ describe('saving positions', () => {
     assert.deepEqual(Object.keys(layout.notes), ['todo'])
   })
 
+  test('takes the bends sent with a change over what the move would reset', async () => {
+    const bends = { waypoints: [{ x: 1, y: 1 }] }
+    const layout = await save(
+      {
+        moved: { tables: { 'public.a': { x: 50, y: 50 } } },
+        placed: {},
+        edges: {
+          [ab]: { auto: true, sourceSide: 'left', ...bends, color: '#999999' },
+          [bc]: null,
+          'public.old::id|public.a::id': bends,
+          'dep:public.a|public.b': null,
+        },
+      },
+      {
+        version: 1,
+        tables: { 'public.a': { x: 0, y: 0 } },
+        edges: {
+          [ab]: { auto: true, color: '#222222', waypoints: [{ x: 9, y: 9 }] },
+          [bc]: { color: '#333333', dx: 4 },
+          'dep:public.a|public.b': { color: '#444444' },
+        },
+      },
+    )
+    // Colors are not routing: what the file has stays.
+    assert.deepEqual(layout.edges, {
+      [ab]: { auto: true, color: '#222222', sourceSide: 'left', ...bends },
+      [bc]: { color: '#333333' },
+      'dep:public.a|public.b': { color: '#444444' },
+    })
+  })
+
+  test('refuses bends that are not objects', async () => {
+    await assert.rejects(save({ moved: {}, placed: {}, edges: { [ab]: 7 } }, null), status(400))
+    await assert.rejects(save({ moved: {}, placed: {}, edges: [] }, null), status(400))
+  })
+
   test('writes nothing when the schema or the layout file cannot be read', async () => {
     const change = { moved: { tables: { 'public.a': { x: 1, y: 1 } } }, placed: {} }
     const kept = '{"version":1,"tables":{"public.a":{"x":9,"y":9}}}'
@@ -486,13 +664,249 @@ describe('diagram views', () => {
     assert.equal(viewModel(model, 'deleted since'), model)
   })
 
-  test('a drag inside a view still records where the hidden tables are', () => {
-    const placement = { tables: { 'public.a': { x: 1, y: 1 }, 'public.hidden': { x: 9, y: 9 } }, notes: { todo: { x: 2, y: 2 } } }
-    const shown = [{ id: 'table:public.a', position: { x: 50, y: 60 } }]
-    assert.deepEqual(positionChange(allPositions(placement, shown), new Set(['table:public.a'])), {
-      moved: { tables: { 'public.a': { x: 50, y: 60 } }, notes: {} },
-      placed: { tables: { 'public.hidden': { x: 9, y: 9 } }, notes: { todo: { x: 2, y: 2 } } },
+  test('tables move only in the view of all tables', async () => {
+    const { model } = await dbml.parseDbml(fixture)
+    assert.equal(canvas.isMainView(model, null), true)
+    assert.equal(canvas.isMainView(model, 'money'), false)
+    // A view that was deleted since shows everything.
+    assert.equal(canvas.isMainView(model, 'deleted since'), true)
+    assert.equal(canvas.tablesMove('select', true), true)
+    assert.equal(canvas.tablesMove('select', false), false)
+    assert.equal(canvas.tablesMove('pan', true), false)
+  })
+})
+
+describe('canvas controls', () => {
+  test('a held space bar pans until it is released', () => {
+    assert.equal(canvas.effectiveMode('select', false), 'select')
+    assert.equal(canvas.effectiveMode('select', true), 'pan')
+    assert.equal(canvas.effectiveMode('pan', false), 'pan')
+  })
+
+  test('the space bar is left to whatever types or was reached by keyboard', () => {
+    const element = (tagName, extra = {}) => ({ tagName, isContentEditable: false, matches: () => false, ...extra })
+    assert.equal(canvas.keepsSpace(element('TEXTAREA')), true)
+    assert.equal(canvas.keepsSpace(element('INPUT')), true)
+    assert.equal(canvas.keepsSpace(element('SELECT')), true)
+    assert.equal(canvas.keepsSpace(element('DIV', { isContentEditable: true })), true)
+    assert.equal(canvas.keepsSpace(element('BUTTON', { matches: (selector) => selector === ':focus-visible' })), true)
+    // A button keeps focus after a mouse click; space still means the canvas.
+    assert.equal(canvas.keepsSpace(element('BUTTON')), false)
+    assert.equal(canvas.keepsSpace(element('BODY')), false)
+    assert.equal(canvas.keepsSpace(null), false)
+  })
+
+  const state = { mode: 'select', main: true, canUndo: true, canRedo: true, confirming: false }
+  const buttons = (change) => Object.fromEntries(canvas.toolbarButtons({ ...state, ...change }).map((button) => [button.id, button]))
+
+  test('the panel holds mode, auto layout, undo and redo in that order', () => {
+    assert.deepEqual(canvas.toolbarButtons(state).map((button) => button.id), ['mode', 'auto', 'undo', 'redo'])
+    assert.match(buttons({}).mode.tooltip, /выделение/i)
+    assert.match(buttons({ mode: 'pan' }).mode.tooltip, /перемещение/i)
+  })
+
+  test('auto layout asks for confirmation in its own tooltip', () => {
+    assert.equal(buttons({ confirming: true }).auto.tooltip, 'Нажмите ещё раз, чтобы подтвердить')
+    assert.notEqual(buttons({}).auto.tooltip, 'Нажмите ещё раз, чтобы подтвердить')
+  })
+
+  test('nothing to undo, or a view, switches the buttons off and says why', () => {
+    const empty = buttons({ canUndo: false, canRedo: false })
+    assert.deepEqual([empty.undo.disabled, empty.redo.disabled, empty.auto.disabled, empty.mode.disabled], [true, true, false, false])
+    const view = buttons({ main: false, confirming: true })
+    assert.deepEqual([view.auto.disabled, view.undo.disabled, view.redo.disabled, view.mode.disabled], [true, true, true, false])
+    for (const id of ['auto', 'undo', 'redo']) assert.match(view[id].tooltip, /All tables/)
+  })
+})
+
+describe('layout history', () => {
+  const model = {
+    tables: [{ name: 'public.a' }, { name: 'public.b' }],
+    notes: [{ name: 'todo' }],
+  }
+  const ab = 'public.a::id|public.b::a'
+  const bends = { auto: true, waypoints: [{ x: 1, y: 2 }] }
+  const layout = () => ({
+    version: 1,
+    tables: { 'public.a': { x: 0, y: 0, color: '#111111' }, 'public.b': { x: 400, y: 0 } },
+    groups: {},
+    edges: { [ab]: { ...bends, color: '#222222' } },
+    notes: { todo: { x: 5, y: 5 } },
+  })
+  const current = { tables: { 'public.a': { x: 0, y: 0 }, 'public.b': { x: 400, y: 0 } }, notes: { todo: { x: 5, y: 5 } } }
+  const drag = { moved: { tables: { 'public.a': { x: 100, y: 50 } }, notes: {} }, placed: { tables: { 'public.b': { x: 400, y: 0 } }, notes: { todo: { x: 5, y: 5 } } } }
+
+  test('a drag is one step holding only what changed, bends included', () => {
+    const result = history.applyChange(layout(), drag, model, current)
+    assert.deepEqual(result.layout.tables['public.a'], { x: 100, y: 50, color: '#111111' })
+    assert.deepEqual(result.layout.edges, { [ab]: { color: '#222222' } })
+    assert.deepEqual(result.step, {
+      before: { tables: { 'public.a': { x: 0, y: 0 } }, notes: {}, edges: { [ab]: bends } },
+      after: { tables: { 'public.a': { x: 100, y: 50 } }, notes: {}, edges: { [ab]: null } },
     })
+    const still = history.applyChange(layout(), { moved: { tables: { 'public.a': { x: 0, y: 0 } } }, placed: {} }, model, current)
+    assert.equal(still.step, null)
+  })
+
+  test('undo brings back positions and bends, redo puts them forward again', () => {
+    const changed = history.applyChange(layout(), drag, model, current)
+    let steps = history.record(history.emptyHistory, changed.step)
+    const undone = history.undo(steps, model)
+    const back = history.applyChange(changed.layout, history.changeFor(undone.target, changed.layout), model, changed.layout)
+    assert.deepEqual(back.layout.tables, layout().tables)
+    assert.deepEqual(back.layout.edges, layout().edges)
+    assert.equal(history.undo(undone.history, model), null)
+    const redone = history.redo(undone.history, model)
+    assert.deepEqual(redone.target, changed.step.after)
+    assert.equal(redone.history.past.length, 1)
+    assert.equal(history.redo(redone.history, model), null)
+  })
+
+  const step = (name, x) => ({ before: { tables: { [name]: { x: 0, y: 0 } }, notes: {}, edges: {} }, after: { tables: { [name]: { x, y: 0 } }, notes: {}, edges: {} } })
+
+  test('a new change after undo forgets what could be redone, and the length is limited', () => {
+    let steps = history.record(history.emptyHistory, step('public.a', 1))
+    steps = history.undo(steps, model).history
+    steps = history.record(steps, step('public.a', 2))
+    assert.equal(history.redo(steps, model), null)
+    assert.equal(history.record(steps, null), steps)
+    for (let x = 0; x < history.HISTORY_LIMIT + 5; x++) steps = history.record(steps, step('public.a', x))
+    assert.equal(steps.past.length, history.HISTORY_LIMIT)
+    assert.equal(steps.past.at(-1).after.tables['public.a'].x, history.HISTORY_LIMIT + 4)
+  })
+
+  test('tables that are gone are skipped, and so is a step with nothing left', () => {
+    let steps = history.record(history.emptyHistory, step('public.a', 1))
+    const mixed = step('public.b', 2)
+    mixed.before.tables['public.gone'] = { x: 9, y: 9 }
+    mixed.before.notes.gone = { x: 9, y: 9 }
+    mixed.before.edges['public.gone::id|public.a::id'] = null
+    steps = history.record(steps, mixed)
+    steps = history.record(steps, step('public.gone', 3))
+    const undone = history.undo(steps, model)
+    assert.deepEqual(undone.target, { tables: { 'public.b': { x: 0, y: 0 } }, notes: {}, edges: {} })
+    assert.equal(undone.history.past.length, 1)
+    assert.equal(history.undo(history.record(history.emptyHistory, step('public.gone', 3)), model), null)
+  })
+
+  test('what is stored is read back, and anything else is an empty history', () => {
+    const steps = history.record(history.emptyHistory, history.applyChange(layout(), drag, model, current).step)
+    assert.deepEqual(history.parseHistory(JSON.stringify(steps)), steps)
+    for (const text of [null, '', 'nope', '7', '{"past":1}', '{"past":[{"before":{}}],"future":[null]}']) {
+      assert.deepEqual(history.parseHistory(text), history.emptyHistory, String(text))
+    }
+  })
+
+  test('auto layout moves everything and drops every bend and side, but not colors', () => {
+    const before = { ...layout(), edges: { [ab]: { ...bends, color: '#222222' }, 'public.b::id|public.a::id': { color: '#333333' }, 'dep:public.a|public.b': { dx: 3 } } }
+    const positions = { tables: { 'public.a': { x: 7, y: 8 }, 'public.b': { x: 9, y: 10 } }, notes: { todo: { x: 1, y: 1 } } }
+    const change = history.autoLayoutChange(before, positions)
+    assert.deepEqual(change, { moved: positions, placed: {}, edges: { [ab]: null } })
+    const after = history.applyChange(before, change, model, current)
+    assert.deepEqual(after.layout.tables, { 'public.a': { x: 7, y: 8, color: '#111111' }, 'public.b': { x: 9, y: 10 } })
+    assert.deepEqual(after.layout.edges, { [ab]: { color: '#222222' }, 'public.b::id|public.a::id': { color: '#333333' }, 'dep:public.a|public.b': { dx: 3 } })
+    assert.deepEqual(after.step.before.edges, { [ab]: bends })
+  })
+})
+
+describe('hints', () => {
+  const field = { name: 'state', type: 'billing.status', pk: false, fk: false, unique: false, notNull: true }
+  const enums = [{ name: 'billing.status', note: 'Life cycle', values: [{ name: 'active', note: 'Paid' }, { name: 'closed' }] }]
+
+  test('a field with only a name and a type has none, primary keys included', () => {
+    assert.equal(hints.fieldHint({ ...field, pk: true, unique: true, fk: true }, enums), null)
+  })
+
+  test('a field shows its note, enum values, default and increment in sections', () => {
+    const hint = hints.fieldHint({ ...field, note: 'Where it is', enumName: 'billing.status', default: "'active'" }, enums)
+    assert.equal(hint.title, 'state')
+    assert.equal(hint.type, 'billing.status')
+    assert.deepEqual(hint.sections, [
+      { title: 'Note', text: 'Where it is' },
+      { title: 'Default', items: [{ code: "'active'" }] },
+      { title: 'Enum', subject: 'billing.status', text: 'Life cycle', items: [{ code: 'active', note: 'Paid' }, { code: 'closed' }] },
+    ])
+    assert.deepEqual(hints.fieldHint({ ...field, increment: true }, enums).sections, [{ title: 'Default', items: [{ code: 'auto increment' }] }])
+  })
+
+  test('a table without note, indexes, checks and alias has none', () => {
+    assert.equal(hints.tableHint({ name: 'public.a', indexes: [], checks: [] }), null)
+  })
+
+  test('a table lists its note, indexes and check constraints', () => {
+    const hint = hints.tableHint({
+      name: 'billing.invoices',
+      note: 'Invoices',
+      indexes: [{ columns: ['tenant', 'number'], pk: true }, { columns: ['owner'], unique: true, type: 'btree', name: 'by_owner', note: 'One open invoice' }],
+      checks: [{ expression: 'number > 0', name: 'positive_number' }],
+    })
+    assert.equal(hint.title, 'billing.invoices')
+    assert.deepEqual(hint.sections, [
+      { title: 'Note', text: 'Invoices' },
+      { title: 'Indexes', items: [{ code: '(tenant, number)', detail: 'pk' }, { code: 'owner', detail: 'unique btree by_owner', note: 'One open invoice' }] },
+      { title: 'Check Constraints', items: [{ code: 'number > 0', detail: 'positive_number' }] },
+    ])
+    const aliased = hints.tableHint({ name: 'public.users', alias: 'U', indexes: [], checks: [] })
+    assert.deepEqual([aliased.title, aliased.alias, aliased.sections], ['users', 'U', []])
+  })
+
+  const run = (steps) => {
+    mock.timers.enable({ apis: ['setTimeout'] })
+    const seen = []
+    const timer = hints.createHintTimer((target) => seen.push(target?.key ?? null), { open: 100, close: 200 })
+    try {
+      steps(timer, (ms) => mock.timers.tick(ms))
+    } finally {
+      mock.timers.reset()
+    }
+    return seen
+  }
+
+  test('a hint opens after a pause and closes after the pointer has left', () => {
+    assert.deepEqual(run((timer, wait) => {
+      timer.over({ key: 'a' })
+      wait(99)
+      timer.over({ key: 'a' })
+      wait(1)
+      timer.over(null)
+      wait(200)
+    }), ['a', null])
+  })
+
+  test('a hint stays while the pointer moves onto it', () => {
+    assert.deepEqual(run((timer, wait) => {
+      timer.over({ key: 'a' })
+      wait(100)
+      timer.over(null)
+      wait(150)
+      timer.enter()
+      wait(1000)
+      timer.leave()
+      wait(200)
+    }), ['a', null])
+  })
+
+  test('crossing another row on the way does not switch the hint', () => {
+    assert.deepEqual(run((timer, wait) => {
+      timer.over({ key: 'a' })
+      wait(100)
+      timer.over({ key: 'b' })
+      wait(50)
+      timer.over(null)
+      wait(50)
+      timer.enter()
+      wait(1000)
+    }), ['a'])
+  })
+
+  test('closing is immediate and drops what was about to open', () => {
+    assert.deepEqual(run((timer, wait) => {
+      timer.over({ key: 'a' })
+      wait(100)
+      timer.over({ key: 'b' })
+      timer.close()
+      wait(1000)
+    }), ['a', null])
   })
 })
 
@@ -831,6 +1245,14 @@ describe('diagram layout', () => {
     assert.deepEqual(geometry.tableSize(model.tables[0]), { width: 240, height: 120 })
     assert.equal(geometry.rowCenter(0), 45)
     assert.equal(geometry.rowCenter(2), 85)
+  })
+
+  test('composite keys are listed under the fields and add to the height', () => {
+    const table = { fields: [{}, {}], indexes: [{ columns: ['a', 'b'], pk: true }, { columns: ['a'] }, { columns: ['b', '`lower(c)`'], unique: true }] }
+    assert.deepEqual(geometry.compositeKeys(table), ['(a, b)', '(b, `lower(c)`)'])
+    assert.equal(geometry.tableSize(table).height, geometry.tableSize({ fields: table.fields, indexes: [] }).height + 2 * geometry.ROW_HEIGHT)
+    // Rows stay where they were, so lines still meet their fields.
+    assert.equal(geometry.rowCenter(0), 45)
   })
 
   test('an empty layout places everything without overlaps, referenced tables first', async () => {

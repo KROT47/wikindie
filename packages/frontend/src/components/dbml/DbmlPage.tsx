@@ -1,5 +1,6 @@
 import { ListChecks } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { mergeLayout } from '../../../../backend/src/lib/dbmlMerge'
 import { api, type DbmlDocument, type PositionChange } from '../../lib/api'
 import { pageNameFromPath } from '../../lib/paths'
 import { canWrite, useAuthStore } from '../../lib/store'
@@ -9,6 +10,7 @@ import { ModeToggle } from '../ui/ModeToggle'
 import { Spinner } from '../ui/Spinner'
 import DbmlDiagram from './DbmlDiagram'
 import { DbmlSource } from './DbmlSource'
+import { parseHistory, type History } from './history'
 import { ViewTabs } from './ViewTabs'
 
 export function DbmlPage({ path }: { path: string }) {
@@ -36,9 +38,12 @@ export function DbmlPage({ path }: { path: string }) {
 
   // Counts text saves, so that a slower read cannot bring back what was replaced.
   const revision = useRef(0)
+  // Counts position saves: a read that started before one may hold older positions.
+  const moves = useRef(0)
 
-  const load = useCallback(async () => {
+  const load = useCallback(async function read(): Promise<void> {
     const started = revision.current
+    const movedBefore = moves.current
     try {
       const next = await api.dbml(path)
       if (started !== revision.current) return
@@ -46,6 +51,7 @@ export function DbmlPage({ path }: { path: string }) {
         stale.current = true
         return
       }
+      if (movedBefore !== moves.current) return read()
       // Unchanged content keeps the diagram as it is, without laying it out again.
       setDoc((current) => (JSON.stringify(current) === JSON.stringify(next) ? current : next))
       setError('')
@@ -57,6 +63,7 @@ export function DbmlPage({ path }: { path: string }) {
   const savePositions = useCallback(
     async (change: PositionChange) => {
       saving.current++
+      moves.current++
       try {
         const { layout } = await api.saveDbmlLayout(path, change)
         // An older answer would move back tables dragged since.
@@ -74,6 +81,29 @@ export function DbmlPage({ path }: { path: string }) {
     },
     [path, load],
   )
+
+  // Without the right to save, or a layout file that can be read, changes stay on screen.
+  const savable = mayWrite && !doc?.layoutError
+
+  // What undo and redo can step through, kept by this browser for each schema.
+  const historyKey = `wikindie:dbml-history:${path}`
+  const [history, setHistory] = useState(() => parseHistory(localStorage.getItem(historyKey)))
+  const keepHistory = (next: History) => {
+    setHistory(next)
+    // Changes that are not saved are gone after a reload, and so is their history.
+    if (!savable) return
+    try {
+      localStorage.setItem(historyKey, JSON.stringify(next))
+    } catch {
+      // A full storage only costs the history after a reload.
+    }
+  }
+
+  const changeLayout = (change: PositionChange) => {
+    // Shown at once, by the rules the server saves it with.
+    setDoc((current) => current?.model ? { ...current, layout: mergeLayout(current.layout, change, current.model) } : current)
+    if (savable) void savePositions(change)
+  }
 
   const onTextSaved = useCallback((saved: DbmlDocument) => {
     revision.current++
@@ -129,7 +159,7 @@ export function DbmlPage({ path }: { path: string }) {
             {saveError && <p className="border-b border-border bg-card px-4 py-2 text-sm text-danger">{saveError}</p>}
             {doc.model.views.length > 0 && <ViewTabs views={doc.model.views.map((item) => item.name)} current={view} onChoose={chooseView} />}
             <div className="min-h-0 flex-1">
-              <DbmlDiagram model={doc.model} layout={doc.layout} view={view} onMove={mayWrite && !doc.layoutError ? savePositions : undefined} />
+              <DbmlDiagram model={doc.model} layout={doc.layout} view={view} history={history} onHistory={keepHistory} onChange={changeLayout} />
             </div>
           </div>
         ) : (
