@@ -1,5 +1,7 @@
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { api, type DbmlDocument } from '../../lib/api'
+import { resolveLanguage } from '../../lib/highlight/languages'
+import { CodeLines } from '../editor/CodeBlock'
 import { createDraft } from './draft'
 
 interface Props {
@@ -13,12 +15,28 @@ interface Props {
 
 const button = 'rounded border border-control-border bg-control px-2 py-1 text-xs text-accent hover:bg-control-hover'
 
+/** The text as colored tokens, or null while the grammar loads and for text too long to color. */
+function useColors(text: string) {
+  const [tokenizer, setTokenizer] = useState<{ run: Awaited<ReturnType<typeof import('../../lib/highlight/highlighter').loadTokenizer>> } | null>(null)
+  useEffect(() => {
+    let cancelled = false
+    import('../../lib/highlight/highlighter')
+      .then(({ loadTokenizer }) => loadTokenizer(resolveLanguage('dbml')!))
+      .then((run) => { if (!cancelled) setTokenizer({ run }) })
+      .catch((error: unknown) => console.warn('Could not highlight DBML:', error))
+    return () => { cancelled = true }
+  }, [])
+  return useMemo(() => tokenizer?.run(text) ?? null, [tokenizer, text])
+}
+
 export function DbmlSource({ path, doc, active, canEdit, onSaved }: Props) {
   const [draft] = useState(() =>
     createDraft<DbmlDocument>({ doc, save: (source, baseVersion) => api.saveDbml(path, source, baseVersion), load: () => api.dbml(path), onSaved }),
   )
   const state = useSyncExternalStore(draft.subscribe, draft.getState)
+  const lines = useColors(state.text)
   const textarea = useRef<HTMLTextAreaElement>(null)
+  const colors = useRef<HTMLElement>(null)
   // Where the cursor goes after the text was changed under it.
   const cursor = useRef<number | null>(null)
 
@@ -33,6 +51,13 @@ export function DbmlSource({ path, doc, active, canEdit, onSaved }: Props) {
     textarea.current?.setSelectionRange(cursor.current, cursor.current)
     cursor.current = null
   }, [state.text])
+
+  // The colored text lies under the textarea and has no scrolling of its own.
+  const followScroll = () => {
+    if (!textarea.current || !colors.current) return
+    colors.current.style.transform = `translate(${-textarea.current.scrollLeft}px, ${-textarea.current.scrollTop}px)`
+  }
+  useLayoutEffect(followScroll, [lines])
 
   const status = state.saving ? 'Saving…' : state.dirty ? 'Unsaved changes' : 'Saved'
 
@@ -57,22 +82,32 @@ export function DbmlSource({ path, doc, active, canEdit, onSaved }: Props) {
         </div>
       ) : null}
 
-      <textarea
-        ref={textarea}
-        aria-label="DBML source"
-        className="dbml-source workspace-scroll min-h-0 w-full flex-1 resize-none bg-transparent p-4 text-text outline-none"
-        value={state.text}
-        readOnly={!canEdit || state.generated}
-        spellCheck={false}
-        autoCapitalize="off"
-        autoCorrect="off"
-        wrap="off"
-        onChange={(event) => {
-          const { value, selectionStart } = event.target
-          const next = draft.change(value, selectionStart)
-          if (draft.getState().text !== value) cursor.current = next
-        }}
-      />
+      <div className="relative min-h-0 flex-1 overflow-hidden">
+        {lines && (
+          <pre aria-hidden className="dbml-source pointer-events-none absolute inset-0 overflow-hidden p-4">
+            <code ref={colors} className="block w-max">
+              <CodeLines lines={lines} />
+            </code>
+          </pre>
+        )}
+        <textarea
+          ref={textarea}
+          aria-label="DBML source"
+          className={`dbml-source workspace-scroll relative block h-full w-full resize-none bg-transparent p-4 outline-none ${lines ? 'dbml-source-colored' : 'text-text'}`}
+          value={state.text}
+          readOnly={!canEdit || state.generated}
+          spellCheck={false}
+          autoCapitalize="off"
+          autoCorrect="off"
+          wrap="off"
+          onScroll={followScroll}
+          onChange={(event) => {
+            const { value, selectionStart } = event.target
+            const next = draft.change(value, selectionStart)
+            if (draft.getState().text !== value) cursor.current = next
+          }}
+        />
+      </div>
 
       {doc.errors.length > 0 && (
         <ul className="workspace-scroll max-h-32 space-y-1 overflow-auto border-t border-border px-4 py-2 text-sm text-danger">

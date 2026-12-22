@@ -656,8 +656,24 @@ body.wikindie-resizing * {
 }
 
 /* A class of its own: the `font: inherit` rule for textareas above beats utilities. */
-textarea.dbml-source {
+textarea.dbml-source,
+pre.dbml-source {
   font-family: var(--font-mono);
   font-size: 0.875rem;
   line-height: 1.25rem;
+}
+
+pre.dbml-source > code {
+  font: inherit;
+}
+
+/* The colored text under the textarea is the one to read; this one keeps the cursor and the selection. */
+textarea.dbml-source-colored {
+  color: transparent;
+  caret-color: var(--code-text);
+}
+
+textarea.dbml-source-colored::selection {
+  background: color-mix(in srgb, var(--color-accent) 35%, transparent);
+  color: transparent;
 }
