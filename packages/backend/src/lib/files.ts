@@ -645,7 +645,8 @@ export async function deleteSection(pagePath: string, sectionPath: string) {
   const page = await readPage(pagePath)
   const normalizedSectionPath = sectionPath.replaceAll('\\', '/').replace(/^\/+/, '')
   const sections = parseSections(page.frontmatter).filter((section) => section.path !== normalizedSectionPath)
-  await deleteItem(`${page.path}/${normalizedSectionPath}`)
+  // Sections are Markdown files. Without this any file could be named, a protected schema included.
+  await deleteItem(normalizeFilePath(`${page.path}/${normalizedSectionPath}`))
   return writePage(page.path, page.content, { ...page.frontmatter, sections })
 }
 

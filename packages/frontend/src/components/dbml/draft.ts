@@ -82,8 +82,10 @@ export function createDraft<D extends DraftDoc>({ doc, save, load, onSaved, dela
       onSaved(saved)
     } catch (error) {
       const status = (error as { status?: number }).status
-      if (status === 409) set({ conflict: true })
-      else if (status === 403) seen = await load()
+      if (status === 409) return set({ conflict: true })
+      // A refusal usually means the file became `@generated`, which locks the editor.
+      const latest = status === 403 ? await load().catch(() => undefined) : undefined
+      if (latest?.generated) seen = latest
       else set({ error: error instanceof Error ? error.message : 'Failed to save' })
     } finally {
       set({ saving: false })

@@ -178,6 +178,18 @@ describe('reading files', () => {
     await fs.rm(path.join(space, 'cache.dbml'))
   })
 
+  test('reparses a file rewritten with the same size and modification time', async () => {
+    const time = new Date(2020, 0, 1)
+    const rewrite = async (content) => {
+      await put('same.dbml', content)
+      await fs.utimes(path.join(space, 'same.dbml'), time, time)
+      return (await dbmlFiles.readDbmlDocument('same.dbml')).model.tables[0].name
+    }
+    assert.equal(await rewrite('Table a { id int }\n'), 'public.a')
+    assert.equal(await rewrite('Table b { id int }\n'), 'public.b')
+    await fs.rm(path.join(space, 'same.dbml'))
+  })
+
   test('refuses anything but a visible .dbml file inside the space', async () => {
     await assert.rejects(dbmlFiles.readDbmlDocument('Docs/_Index.md'), status(400))
     await assert.rejects(dbmlFiles.readDbmlDocument('.wikindie/x.dbml'), status(400))
@@ -471,6 +483,16 @@ describe('changing schema files', () => {
     assert.equal(await disk('Edit/g.dbml'), generated)
   })
 
+  test('deleting a page section cannot reach a schema file', async () => {
+    await put('Sec/_Index.md', '---\ntitle: Sec\n---\n# Sec\n')
+    await put('Sec/g.dbml', generated)
+    await pages.upsertSection('Sec', 'notes.md', 'Notes', 'text')
+    await pages.deleteSection('Sec', 'g.dbml')
+    await pages.deleteSection('Sec', 'notes.md')
+    assert.equal(await disk('Sec/g.dbml'), generated)
+    assert.deepEqual((await fs.readdir(path.join(space, 'Sec'))).sort(), ['_Index.md', 'g.dbml'])
+  })
+
   test('moves and deletes the layout file with its schema', async () => {
     await put('Move/a.dbml', table)
     await put('Move/a.dbml.layout.json', '{}')
@@ -612,6 +634,44 @@ describe('the source editor', () => {
     await pause()
     assert.deepEqual(server.file.saves, ['two', 'three'])
     assert.deepEqual([state().text, state().dirty, state().conflict], ['three', false, false])
+  })
+
+  test('a refusal that is not about @generated is reported, not retried for ever', async () => {
+    const server = fileServer('one')
+    let attempts = 0
+    const save = async () => {
+      // The last branch only keeps a looping editor from hanging the run.
+      if (++attempts > 3) return new Promise(() => {})
+      throw Object.assign(new Error('Insufficient permissions'), { status: 403 })
+    }
+    const draft = createDraft({ doc: server.doc(), save, load: server.load, onSaved() {}, delay: 5 })
+    draft.change('two', 3)
+    await pause()
+    assert.equal(attempts, 1)
+    assert.deepEqual([draft.getState().error, draft.getState().saving, draft.getState().dirty], ['Insufficient permissions', false, true])
+  })
+
+  test('a save refused because the file became generated locks the editor', async () => {
+    const { server, draft, state } = open('one')
+    draft.change('mine', 4)
+    server.change('// @generated\n', true)
+    await draft.flush()
+    assert.deepEqual([state().generated, state().error, state().text], [true, '', 'mine'])
+  })
+
+  test('a failed reload after a refusal does not stop later saves', async () => {
+    const server = fileServer('one')
+    let attempts = 0
+    const save = async (text, version) => {
+      if (++attempts === 1) throw Object.assign(new Error('Refused'), { status: 403 })
+      return server.save(text, version)
+    }
+    const draft = createDraft({ doc: server.doc(), save, load: async () => Promise.reject(new Error('offline')), onSaved() {}, delay: 5 })
+    draft.change('two', 3)
+    await draft.flush().catch(() => {})
+    draft.change('three', 5)
+    await draft.flush().catch(() => {})
+    assert.equal(server.file.source, 'three')
   })
 
   test('flush saves at once, and a failed save is reported and retried on the next edit', async () => {

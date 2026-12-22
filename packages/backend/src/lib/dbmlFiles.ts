@@ -55,7 +55,8 @@ export async function readDbmlSource(input: string) {
 }
 
 // Parsing is synchronous and repeats on every open, so keep the last result per file.
-const parsed = new Map<string, { stamp: string; result: DbmlParseResult }>()
+// It is matched by content: a changed file can keep its size and modification time.
+const parsed = new Map<string, { version: string; result: DbmlParseResult }>()
 
 /** Above this size a parse takes long enough (about 150 ms) to stall other requests. */
 const WORKER_THRESHOLD = 100_000
@@ -88,15 +89,14 @@ async function parseSource(source: string): Promise<DbmlParseResult> {
 export async function readDbmlDocument(input: string): Promise<DbmlDocument> {
   const relativePath = dbmlPath(input)
   const source = await readDbmlSource(relativePath)
-  const stat = await fs.stat(safePath(relativePath))
-  const stamp = `${stat.mtimeMs}:${stat.size}`
+  const version = sourceVersion(source)
   let cached = parsed.get(relativePath)
-  if (cached?.stamp !== stamp) {
-    cached = { stamp, result: await parseSource(source) }
+  if (cached?.version !== version) {
+    cached = { version, result: await parseSource(source) }
     parsed.set(relativePath, cached)
   }
   const { layout, error } = await readLayout(relativePath)
-  return { source, version: sourceVersion(source), generated: hasGeneratedMarker(source), ...cached.result, layout, ...(error ? { layoutError: error } : {}) }
+  return { source, version, generated: hasGeneratedMarker(source), ...cached.result, layout, ...(error ? { layoutError: error } : {}) }
 }
 
 // One save at a time per file: each reads the layout, changes it and writes it back.
@@ -140,8 +140,6 @@ export async function writeDbmlDocument(input: string, body: unknown) {
     const current = await readEditable(relativePath)
     if (sourceVersion(current) !== baseVersion) throw new AppError(409, 'The file changed on disk')
     await fs.writeFile(safePath(relativePath), withoutMarker(source), 'utf8')
-    // Two quick saves can leave the same size and modification time.
-    parsed.delete(relativePath)
   })
   return readDbmlDocument(relativePath)
 }
