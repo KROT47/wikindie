@@ -1,4 +1,4 @@
-import { Check, Hand, LayoutDashboard, MousePointer2, Redo2, Undo2, type LucideIcon } from 'lucide-react'
+import { Check, Hand, LayoutDashboard, Maximize2, Minimize2, MousePointer2, Redo2, Undo2, type LucideIcon } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { toolbarButtons, type ToolbarButton, type ToolbarState } from './canvas'
 
@@ -7,10 +7,11 @@ interface Props extends Omit<ToolbarState, 'confirming'> {
   onAutoLayout: () => void
   onUndo: () => void
   onRedo: () => void
+  onToggleFullScreen: () => void
 }
 
 /** The panel under the canvas. */
-export function CanvasToolbar({ mode, main, canUndo, canRedo, onToggleMode, onAutoLayout, onUndo, onRedo }: Props) {
+export function CanvasToolbar({ mode, main, canUndo, canRedo, fullScreen, onToggleMode, onAutoLayout, onUndo, onRedo, onToggleFullScreen }: Props) {
   const [confirming, setConfirming] = useState(false)
   const autoButton = useRef<HTMLButtonElement>(null)
 
@@ -42,6 +43,7 @@ export function CanvasToolbar({ mode, main, canUndo, canRedo, onToggleMode, onAu
     auto: confirming ? Check : LayoutDashboard,
     undo: Undo2,
     redo: Redo2,
+    screen: fullScreen ? Minimize2 : Maximize2,
   }
   const press: Record<ToolbarButton['id'], () => void> = {
     mode: onToggleMode,
@@ -51,11 +53,12 @@ export function CanvasToolbar({ mode, main, canUndo, canRedo, onToggleMode, onAu
     },
     undo: onUndo,
     redo: onRedo,
+    screen: onToggleFullScreen,
   }
 
   return (
     <div className="absolute bottom-4 left-1/2 z-10 flex -translate-x-1/2 gap-1 rounded-lg border border-border bg-panel p-1 shadow-lg" role="toolbar" aria-label="Canvas controls">
-      {toolbarButtons({ mode, main, canUndo, canRedo, confirming }).map((button) => {
+      {toolbarButtons({ mode, main, canUndo, canRedo, confirming, fullScreen }).map((button) => {
         const Icon = icons[button.id]
         const asking = confirming && button.id === 'auto'
         return (

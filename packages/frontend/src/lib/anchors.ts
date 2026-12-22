@@ -148,7 +148,7 @@ export function decodeFragment(hash: string) {
 export function anchorHref(pagePath: string, id: string, origin: string) {
   const url = new URL(pageUrl(pagePath), origin)
   // `URL.href` percent-encodes the path and fragment. The clipboard link keeps
-  // spaces and Unicode as characters, for example `#установка`.
+  // spaces and Unicode as characters, for example `#instalación`.
   return `${url.origin}${decodeURI(url.pathname)}#${id}`
 }
 

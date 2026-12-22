@@ -1,5 +1,5 @@
 import { Handle, Position, type Node, type NodeProps } from '@xyflow/react'
-import { StickyNote } from 'lucide-react'
+import { KeyRound, StickyNote } from 'lucide-react'
 import { memo } from 'react'
 import type { DbmlTable } from '../../lib/api'
 import { textOn } from './colors'
@@ -13,7 +13,7 @@ export type TableNodeType = Node<
     dimmed?: boolean
     /** Fields on a lit relation. */
     lit?: Set<string>
-    /** The clicked row, while this is the one selected table. */
+    /** The selected field. */
     field?: string
   },
   'table'
@@ -56,9 +56,15 @@ function TableNode({ data, selected }: NodeProps<TableNodeType>) {
             className={`flex items-center gap-1 px-2 text-[11px] ${lit?.has(item.name) ? 'bg-accent/20 hover:bg-accent/30' : 'hover:bg-surface-hover'} ${field === item.name ? 'font-semibold text-text-heading outline-2 -outline-offset-2 outline-accent outline-solid' : ''}`}
             style={{ height: ROW_HEIGHT }}
           >
-            <span className={`min-w-0 flex-1 truncate ${item.pk ? 'font-semibold' : ''}`}>{item.name}</span>
+            <span className="flex min-w-0 flex-1 items-center gap-1">
+              <span className={`truncate ${item.pk ? 'font-semibold' : ''}`}>{item.name}</span>
+              {item.pk && (
+                <span className="shrink-0 text-text-muted" title="Primary key">
+                  <KeyRound size={10} aria-label="Primary key" />
+                </span>
+              )}
+            </span>
             <span className="max-w-24 shrink-0 truncate font-mono text-[10px] text-text-muted">{item.type}</span>
-            {item.pk && <Badge title="Primary key">PK</Badge>}
             {item.fk && <Badge title="Foreign key">FK</Badge>}
             {item.unique && !item.pk && <Badge title="Unique">U</Badge>}
             {item.notNull && !item.pk && <Badge title="Not null">NN</Badge>}

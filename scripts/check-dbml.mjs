@@ -30,6 +30,7 @@ const { buildEdges } = await import('../packages/frontend/src/components/dbml/ed
 const history = await import('../packages/frontend/src/components/dbml/history.ts')
 const canvas = await import('../packages/frontend/src/components/dbml/canvas.ts')
 const hints = await import('../packages/frontend/src/components/dbml/hints.ts')
+const { parseNote } = await import('../packages/frontend/src/components/dbml/noteKeywords.ts')
 const { positionChange } = await import('../packages/frontend/src/components/dbml/positions.ts')
 const { viewModel } = await import('../packages/frontend/src/components/dbml/views.ts')
 const { createDraft } = await import('../packages/frontend/src/components/dbml/draft.ts')
@@ -283,6 +284,14 @@ describe('starter workspace', () => {
 
     some(enums, 'enum in a schema', (item) => item.name.includes('.'))
     some(enums, 'value with a note', (item) => item.values.some((value) => value.note))
+    // TypeScript types belong to columns and tables; an enum is a type of the database already.
+    const types = (items) => items.flatMap((item) => parseNote(item.note).tsType ?? [])
+    assert.deepEqual(types(enums.flatMap((item) => item.values)), [])
+    assert.ok(types(fields).length >= 10, `only ${types(fields).length} columns name a type`)
+    assert.ok(types(tables).length >= 3, `only ${types(tables).length} tables name a type`)
+    for (const [what, pattern] of [['generic', /</], ['array', /\[\]$/], ['union', /\|/], ['literal', /^"/], ['dotted', /\w\.\w/]]) {
+      some(types(fields), `${what} type`, (type) => pattern.test(type))
+    }
     some(enums, 'value with a space', (item) => item.values.some((value) => value.name.includes(' ')))
     some(groups, 'group without a color', (group) => !group.color)
     some(groups, 'colored group with a note', (group) => group.color && group.note)
@@ -402,9 +411,22 @@ describe('relation lines', () => {
     assert.deepEqual([...composite.fields.get('billing.lines')], ['tenant', 'number'])
     assert.deepEqual([...composite.fields.get('billing.invoices')], ['tenant', 'number'])
 
-    // A field with no relation of its own stands for its table.
+    // A referenced field lights what points at it, and a plain one lights nothing.
     assert.equal(highlight(model, { table: 'public.users', field: 'id' }).refs.size, 2)
-    assert.deepEqual([...highlight(model, { table: 'billing.lines', field: 'label' }).tables].sort(), ['billing.invoices', 'billing.lines'])
+    assert.equal(highlight(model, { table: 'billing.lines', field: 'label' }).refs.size, 0)
+  })
+
+  test('a field lights its own relations, not all of those of its table', () => {
+    // `tenant` is referenced by the lines; `owner`, in the same table, is another relation.
+    assert.equal(highlight(model, { table: 'billing.invoices' }).refs.size, 2)
+    assert.deepEqual([...highlight(model, { table: 'billing.invoices', field: 'tenant' }).tables].sort(), ['billing.invoices', 'billing.lines'])
+  })
+
+  test('a selected field without relations dims nothing by itself', () => {
+    const label = { table: 'billing.lines', field: 'label' }
+    assert.equal(shownHighlight(model, [label], null).bright, null)
+    const both = shownHighlight(model, [{ table: 'public.Profile' }, label], null)
+    assert.ok(both.bright.has('billing.lines') && !both.bright.has('billing.invoices'))
   })
 
   const toProfile = () => model.refs.find((ref) => [ref.from.table, ref.to.table].includes('public.Profile'))
@@ -437,7 +459,7 @@ describe('relation lines', () => {
     const money = viewModel(model, 'money')
     const shown = shownHighlight(money, [{ table: 'billing.invoices', field: 'owner' }], null, model)
     assert.deepEqual([...shown.refs], [])
-    assert.deepEqual([...shown.bright], ['billing.invoices'])
+    assert.equal(shown.bright, null)
     assert.equal(shownHighlight(money, [{ table: 'billing.invoices', field: 'tenant' }], null, model).refs.size, 1)
   })
 
@@ -459,26 +481,38 @@ describe('relation lines', () => {
     assert.equal(selected.get(toInvoices().id), 'dbml-dim')
   })
 
-  test('a click selects one thing, a modified click adds or removes a table', () => {
+  test('a click on a field selects the field alone, a click on a header the table', () => {
     const none = { nodes: [] }
     const row = pickNode(none, { id: 'table:a', field: 'id' }, false)
-    assert.deepEqual(row, { nodes: ['table:a'], field: { table: 'a', name: 'id' } })
+    assert.deepEqual(row, { nodes: [], field: { table: 'a', name: 'id' } })
     // Clicking the selection again clears it.
     assert.deepEqual(pickNode(row, { id: 'table:a', field: 'id' }, false), none)
-    assert.deepEqual(pickNode(row, { id: 'table:a' }, false), { nodes: ['table:a'] })
-    const two = pickNode(row, { id: 'note:todo' }, true)
+    const header = pickNode(row, { id: 'table:a' }, false)
+    assert.deepEqual(header, { nodes: ['table:a'] })
+    assert.deepEqual(pickNode(header, { id: 'table:a' }, false), none)
+    // A field takes the selection over from its table.
+    assert.deepEqual(pickNode(header, { id: 'table:a', field: 'id' }, false), row)
+  })
+
+  test('Cmd or Ctrl adds and removes without dropping the rest', () => {
+    const two = pickNode({ nodes: ['table:a'] }, { id: 'note:todo' }, true)
     assert.deepEqual(two, { nodes: ['table:a', 'note:todo'] })
-    assert.deepEqual(pickNode(two, { id: 'table:a' }, true), { nodes: ['note:todo'] })
+    const withField = pickNode(two, { id: 'table:b', field: 'x' }, true)
+    assert.deepEqual(withField, { nodes: ['table:a', 'note:todo'], field: { table: 'b', name: 'x' } })
+    assert.deepEqual(pickNode(withField, { id: 'table:a' }, true), { nodes: ['note:todo'], field: { table: 'b', name: 'x' } })
+    assert.deepEqual(pickNode(withField, { id: 'table:b', field: 'x' }, true), two)
     // A plain click on one of several leaves only that one.
     assert.deepEqual(pickNode(two, { id: 'table:a' }, false), { nodes: ['table:a'] })
   })
 
-  test('a clicked row counts only while its table is the one selected table', () => {
-    const field = { table: 'a', name: 'id' }
-    assert.deepEqual(selectionsOf({ nodes: ['table:a', 'note:todo'], field }), [{ table: 'a', field: 'id' }])
-    assert.deepEqual(selectionsOf({ nodes: ['table:a', 'table:b'], field }), [{ table: 'a' }, { table: 'b' }])
-    assert.deepEqual(selectionsOf({ nodes: ['table:b'], field }), [{ table: 'b' }])
+  test('selected tables and the selected field each light their own', () => {
+    assert.deepEqual(selectionsOf({ nodes: ['table:a', 'note:todo'], field: { table: 'b', name: 'id' } }), [{ table: 'a' }, { table: 'b', field: 'id' }])
     assert.deepEqual(selectionsOf({ nodes: ['note:todo'] }), [])
+  })
+
+  test('a selection the schema no longer holds dims nothing', () => {
+    const shown = shownHighlight(model, [{ table: 'public.gone' }, { table: 'public.users', field: 'gone' }], null)
+    assert.deepEqual([shown.refs.size, shown.bright], [0, null])
   })
 })
 
@@ -696,26 +730,34 @@ describe('canvas controls', () => {
     assert.equal(canvas.keepsSpace(null), false)
   })
 
-  const state = { mode: 'select', main: true, canUndo: true, canRedo: true, confirming: false }
+  const state = { mode: 'select', main: true, canUndo: true, canRedo: true, confirming: false, fullScreen: false }
   const buttons = (change) => Object.fromEntries(canvas.toolbarButtons({ ...state, ...change }).map((button) => [button.id, button]))
 
-  test('the panel holds mode, auto layout, undo and redo in that order', () => {
-    assert.deepEqual(canvas.toolbarButtons(state).map((button) => button.id), ['mode', 'auto', 'undo', 'redo'])
-    assert.match(buttons({}).mode.tooltip, /выделение/i)
-    assert.match(buttons({ mode: 'pan' }).mode.tooltip, /перемещение/i)
+  test('the panel holds mode, auto layout, undo, redo and full screen in that order', () => {
+    assert.deepEqual(canvas.toolbarButtons(state).map((button) => button.id), ['mode', 'auto', 'undo', 'redo', 'screen'])
+    assert.match(buttons({}).mode.tooltip, /selection mode/i)
+    assert.match(buttons({ mode: 'pan' }).mode.tooltip, /pan mode/i)
+    assert.equal(buttons({}).screen.tooltip, 'Expand to full screen')
+    assert.equal(buttons({ fullScreen: true }).screen.tooltip, 'Exit full screen')
   })
 
   test('auto layout asks for confirmation in its own tooltip', () => {
-    assert.equal(buttons({ confirming: true }).auto.tooltip, 'Нажмите ещё раз, чтобы подтвердить')
-    assert.notEqual(buttons({}).auto.tooltip, 'Нажмите ещё раз, чтобы подтвердить')
+    assert.equal(buttons({ confirming: true }).auto.tooltip, 'Click again to confirm')
+    assert.notEqual(buttons({}).auto.tooltip, 'Click again to confirm')
   })
 
   test('nothing to undo, or a view, switches the buttons off and says why', () => {
     const empty = buttons({ canUndo: false, canRedo: false })
     assert.deepEqual([empty.undo.disabled, empty.redo.disabled, empty.auto.disabled, empty.mode.disabled], [true, true, false, false])
     const view = buttons({ main: false, confirming: true })
-    assert.deepEqual([view.auto.disabled, view.undo.disabled, view.redo.disabled, view.mode.disabled], [true, true, true, false])
+    assert.deepEqual([view.auto.disabled, view.undo.disabled, view.redo.disabled, view.mode.disabled, view.screen.disabled], [true, true, true, false, false])
     for (const id of ['auto', 'undo', 'redo']) assert.match(view[id].tooltip, /All tables/)
+  })
+
+  test('no tooltip is left in another language', () => {
+    for (const change of [{}, { mode: 'pan' }, { main: false }, { confirming: true }, { fullScreen: true }]) {
+      for (const button of Object.values(buttons(change))) assert.doesNotMatch(button.tooltip, /[\u0400-\u04FF]/)
+    }
   })
 })
 
@@ -809,6 +851,29 @@ describe('layout history', () => {
   })
 })
 
+describe('note keywords', () => {
+  test('a note gives up its @tsType and keeps the rest of its text', () => {
+    assert.deepEqual(parseNote('Items are delivered @tsType: Paid. Hello'), { note: 'Items are delivered. Hello', tsType: 'Paid' })
+    assert.deepEqual(parseNote('@tsType: Paid. Hello'), { note: 'Hello', tsType: 'Paid' })
+    assert.deepEqual(parseNote('Hello @tsType:Paid.'), { note: 'Hello.', tsType: 'Paid' })
+    assert.deepEqual(parseNote('@tsType: Paid'), { tsType: 'Paid' })
+    assert.deepEqual(parseNote('Raw body.\n@tsType: Prisma.JsonValue\nKept as sent.'), { note: 'Raw body.\nKept as sent.', tsType: 'Prisma.JsonValue' })
+  })
+
+  test('a whole type is taken, not only its first word', () => {
+    for (const type of ['string[]', 'Item[][]', "'a' | 'b'", 'Foo & Bar', 'Record<string, number>', 'Map<string, Array<Item>>', 'Money | null']) {
+      assert.deepEqual(parseNote(`x @tsType: ${type}. y`), { note: 'x. y', tsType: type }, type)
+    }
+  })
+
+  test('what is not a known keyword with a value stays in the text', () => {
+    for (const note of ['mail me@example.com', '@todo: later', '@tsType: { a: 1 }', '@tsType:', 'Deep @tsType: Box<Box<Box<Item>>>']) {
+      assert.deepEqual(parseNote(note), { note }, note)
+    }
+    assert.deepEqual(parseNote(undefined), {})
+  })
+})
+
 describe('hints', () => {
   const field = { name: 'state', type: 'billing.status', pk: false, fk: false, unique: false, notNull: true }
   const enums = [{ name: 'billing.status', note: 'Life cycle', values: [{ name: 'active', note: 'Paid' }, { name: 'closed' }] }]
@@ -848,6 +913,40 @@ describe('hints', () => {
     ])
     const aliased = hints.tableHint({ name: 'public.users', alias: 'U', indexes: [], checks: [] })
     assert.deepEqual([aliased.title, aliased.alias, aliased.sections], ['users', 'U', []])
+  })
+
+  test('a table lists its foreign keys under the indexes, its own fields first', () => {
+    const end = (table, fields, relation) => ({ table, fields, relation })
+    const refs = [
+      { from: end('public.inventory', ['character_id', 'item_id'], '1'), to: end('public.equipment', ['character_id', 'item_id'], '*'), onDelete: 'cascade' },
+      { from: end('auth.sessions', ['id'], '0..1'), to: end('public.equipment', ['session_id'], '*'), onDelete: 'set null', onUpdate: 'cascade' },
+      // One that points at the table, and a many-to-many: neither is a key of this table.
+      { from: end('public.equipment', ['slot'], '1'), to: end('public.other', ['slot'], '*') },
+      { from: end('public.tags', ['id'], '*'), to: end('public.equipment', ['id'], '*') },
+    ]
+    const table = { name: 'public.equipment', indexes: [{ columns: ['a', 'b'], pk: true }], checks: [{ expression: 'a > 0' }] }
+    const hint = hints.tableHint(table, refs)
+    assert.deepEqual(hint.sections.map((section) => section.title), ['Indexes', 'Foreign Keys', 'Check Constraints'])
+    assert.deepEqual(hint.sections[1].items, [
+      { code: '(character_id, item_id)', target: 'inventory.(character_id, item_id)', detail: 'on delete: cascade' },
+      { code: 'session_id', target: 'auth.sessions.id', detail: 'on delete: set null, on update: cascade' },
+    ])
+    // A key is reason enough for a hint.
+    assert.equal(hints.tableHint({ name: 'public.equipment', indexes: [], checks: [] }, refs).sections.length, 1)
+  })
+
+  test('a type named in a note gets a section of its own', () => {
+    const typed = (...items) => ({ title: 'TS type', items })
+    assert.deepEqual(hints.fieldHint({ ...field, note: '@tsType: Money' }, enums).sections, [typed({ code: 'Money' })])
+    const values = [{ name: 'billing.status', values: [{ name: 'paid', note: 'Items are delivered @tsType: Paid. Hello' }] }]
+    const listed = hints.fieldHint({ ...field, default: "'paid'", enumName: 'billing.status' }, values)
+    assert.deepEqual(listed.sections.map((section) => section.title), ['Default', 'Enum', 'TS type'])
+    assert.deepEqual(listed.sections[1].items, [{ code: 'paid', note: 'Items are delivered. Hello' }])
+    // What a type was written on is named, when that is not the field itself.
+    assert.deepEqual(listed.sections[2], typed({ code: 'Paid', of: 'paid' }))
+    const table = hints.tableHint({ name: 'public.a', note: 'Rows @tsType: Row', indexes: [{ columns: ['a'], note: '@tsType: Key' }], checks: [] })
+    assert.deepEqual(table.sections.map((section) => section.title), ['Note', 'Indexes', 'TS type'])
+    assert.deepEqual(table.sections[2], typed({ code: 'Row' }, { code: 'Key', of: 'a' }))
   })
 
   const run = (steps) => {

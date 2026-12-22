@@ -35,17 +35,18 @@ export interface ToolbarState {
   canRedo: boolean
   /** Auto layout was pressed once and waits for the second press. */
   confirming: boolean
+  fullScreen: boolean
 }
 
 export interface ToolbarButton {
-  id: 'mode' | 'auto' | 'undo' | 'redo'
+  id: 'mode' | 'auto' | 'undo' | 'redo' | 'screen'
   tooltip: string
   disabled: boolean
 }
 
-const ONLY_MAIN = 'Доступно только в виде «All tables»'
+const ONLY_MAIN = 'Only in the “All tables” view'
 
-export function toolbarButtons({ mode, main, canUndo, canRedo, confirming }: ToolbarState): ToolbarButton[] {
+export function toolbarButtons({ mode, main, canUndo, canRedo, confirming, fullScreen }: ToolbarState): ToolbarButton[] {
   const arranging = (id: ToolbarButton['id'], tooltip: string, enabled = true): ToolbarButton => ({
     id,
     tooltip: main ? tooltip : `${tooltip}. ${ONLY_MAIN}`,
@@ -54,11 +55,12 @@ export function toolbarButtons({ mode, main, canUndo, canRedo, confirming }: Too
   return [
     {
       id: 'mode',
-      tooltip: mode === 'select' ? 'Режим: выделение. Переключить на перемещение по доске' : 'Режим: перемещение по доске. Переключить на выделение',
+      tooltip: mode === 'select' ? 'Selection mode. Switch to panning the board' : 'Pan mode. Switch to selection',
       disabled: false,
     },
-    arranging('auto', main && confirming ? 'Нажмите ещё раз, чтобы подтвердить' : 'Автоматический лейаут'),
-    arranging('undo', 'Отменить', canUndo),
-    arranging('redo', 'Повторить', canRedo),
+    arranging('auto', main && confirming ? 'Click again to confirm' : 'Auto layout'),
+    arranging('undo', 'Undo', canUndo),
+    arranging('redo', 'Redo', canRedo),
+    { id: 'screen', tooltip: fullScreen ? 'Exit full screen' : 'Expand to full screen', disabled: false },
   ]
 }

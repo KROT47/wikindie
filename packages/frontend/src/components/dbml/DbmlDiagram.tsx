@@ -12,7 +12,8 @@ import {
   type ReactFlowInstance,
 } from '@xyflow/react'
 import '@xyflow/react/style.css'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { X } from 'lucide-react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { DbmlLayout, DbmlModel, PositionChange } from '../../lib/api'
 import { Spinner } from '../ui/Spinner'
 import { effectiveMode, isMainView, tablesMove, type Mode } from './canvas'
@@ -140,10 +141,6 @@ export default function DbmlDiagram({ model, layout, view, history, onHistory, o
   // A drag changes the nodes all the time, but not what is selected.
   const pickedKey = JSON.stringify([selectedIds, field])
   const selected = useMemo(() => selectionsOf({ nodes: selectedIds, field }), [pickedKey])
-  useEffect(() => {
-    if (field && !selectedIds.includes(`table:${field.table}`)) setField(undefined)
-  }, [pickedKey])
-
   const select = (next: Picked) => {
     setNodes((current) => current.map((node) => ({ ...node, selected: next.nodes.includes(node.id) })))
     setField(next.field)
@@ -153,11 +150,26 @@ export default function DbmlDiagram({ model, layout, view, history, onHistory, o
   const hints = useHints(model, view)
 
   useEffect(() => select({ nodes: [] }), [view])
+
+  // Full screen covers the app, and is left by the cross, the panel or Escape.
+  const [fullScreen, setFullScreen] = useState(false)
+  const canvas = useRef<HTMLDivElement>(null)
+  const sizeBefore = useRef<DOMRect | null>(null)
+  const toggleFullScreen = () => {
+    sizeBefore.current = canvas.current?.getBoundingClientRect() ?? null
+    setFullScreen((current) => !current)
+  }
+
+  // Escape clears the selection first, and leaves full screen when there is none.
+  const escape = useRef(() => {})
+  escape.current = () => {
+    hints.close()
+    if (selectedIds.length || field) select({ nodes: [] })
+    else if (fullScreen) toggleFullScreen()
+  }
   useEffect(() => {
     const clear = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return
-      select({ nodes: [] })
-      hints.close()
+      if (event.key === 'Escape') escape.current()
     }
     window.addEventListener('keydown', clear)
     return () => window.removeEventListener('keydown', clear)
@@ -170,7 +182,6 @@ export default function DbmlDiagram({ model, layout, view, history, onHistory, o
   const edges = useMemo(() => (placement && visible ? buildEdges(visible, placement.layout, positions, shown) : []), [placement, visible, positions, shown])
   const groups = useMemo(() => (placement && visible ? buildGroups(visible, placement.layout, positions) : []), [placement, visible, positions])
 
-  const rowField = selected.length === 1 ? selected[0] : undefined
   const drawn = useMemo(
     () => [
       ...groups,
@@ -179,12 +190,12 @@ export default function DbmlDiagram({ model, layout, view, history, onHistory, o
         const name = node.data.table.name
         const dimmed = Boolean(shown.bright && !shown.bright.has(name))
         const lit = shown.fields.get(name)
-        const clicked = rowField?.table === name ? rowField.field : undefined
+        const clicked = field?.table === name ? field.name : undefined
         // Untouched tables keep their data, so that they are not drawn again.
         return dimmed || lit || clicked ? { ...node, data: { ...node.data, dimmed, lit, field: clicked } } : node
       }),
     ],
-    [groups, nodes, shown, rowField],
+    [groups, nodes, shown, field],
   )
 
   /** Where everything is, as saved or laid out; a drag in progress does not count. */
@@ -202,6 +213,14 @@ export default function DbmlDiagram({ model, layout, view, history, onHistory, o
   latest.current = { commit, layout }
 
   const flow = useRef<ReactFlowInstance<DiagramNode, RelationEdgeType> | null>(null)
+  // What was in the middle of the canvas stays in the middle when it changes size.
+  useLayoutEffect(() => {
+    const before = sizeBefore.current
+    const after = canvas.current?.getBoundingClientRect()
+    if (!before || !after || !flow.current) return
+    const { x, y, zoom } = flow.current.getViewport()
+    void flow.current.setViewport({ x: x + (after.width - before.width) / 2, y: y + (after.height - before.height) / 2, zoom })
+  }, [fullScreen])
   const fit = useRef(false)
   const arranging = useRef(false)
   const autoLayout = async () => {
@@ -240,9 +259,13 @@ export default function DbmlDiagram({ model, layout, view, history, onHistory, o
 
   const click: NodeMouseHandler<DiagramNode> = (event, node) => {
     if (node.type === 'group-frame') return select({ nodes: [] })
-    const row = (event.target as Element).closest('[data-field]')?.getAttribute('data-field') ?? undefined
+    const target = event.target as Element
+    const row = target.closest('[data-field]')?.getAttribute('data-field') ?? undefined
     // React Flow has already marked the node; this decides what stays selected.
-    select(pickNode({ nodes: selectedIds, field }, { id: node.id, field: row }, event.metaKey || event.ctrlKey))
+    const picked = { nodes: selectedIds, field }
+    // A table is selected by its header only.
+    if (node.type === 'table' && !row && !target.closest('[data-hint="table"]')) return select(picked)
+    select(pickNode(picked, { id: node.id, field: row }, event.metaKey || event.ctrlKey))
   }
 
   if (failure) return <div className="p-8 text-danger">{failure}</div>
@@ -251,7 +274,10 @@ export default function DbmlDiagram({ model, layout, view, history, onHistory, o
   if (!placement || !settled) return <div className="p-8"><Spinner /></div>
 
   return (
-    <div className={`dbml-canvas relative h-full ${active === 'pan' ? 'dbml-pan' : 'dbml-select'}`}>
+    <div
+      ref={canvas}
+      className={`dbml-canvas ${fullScreen ? 'fixed inset-0 z-40 bg-content' : 'relative h-full'} ${active === 'pan' ? 'dbml-pan' : 'dbml-select'}`}
+    >
       <ReactFlow
         // A new view is framed as a whole.
         key={view ?? ''}
@@ -283,6 +309,8 @@ export default function DbmlDiagram({ model, layout, view, history, onHistory, o
         nodesDraggable={tablesMove(active, main)}
         // Raising a selected table would raise its lines over the other tables too.
         elevateNodesOnSelect={false}
+        // Dragging a table by a row moves it without selecting it.
+        selectNodesOnDrag={false}
         nodesFocusable={false}
         edgesFocusable={false}
         // Dragging empty canvas draws a selection box, or pans; the middle button always pans.
@@ -315,9 +343,23 @@ export default function DbmlDiagram({ model, layout, view, history, onHistory, o
         canRedo={redo(history, model) !== null}
         onToggleMode={() => setMode(mode === 'select' ? 'pan' : 'select')}
         onAutoLayout={() => void autoLayout()}
+        fullScreen={fullScreen}
         onUndo={() => travel(undo)}
         onRedo={() => travel(redo)}
+        onToggleFullScreen={toggleFullScreen}
       />
+      {fullScreen && (
+        <button
+          type="button"
+          className="absolute right-3 top-3 z-10 grid size-9 place-items-center rounded-md border border-border bg-panel text-text-muted shadow-lg transition hover:bg-surface-hover hover:text-text"
+          aria-label="Exit full screen"
+          title="Exit full screen"
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={toggleFullScreen}
+        >
+          <X size={18} />
+        </button>
+      )}
       {hints.popover}
     </div>
   )

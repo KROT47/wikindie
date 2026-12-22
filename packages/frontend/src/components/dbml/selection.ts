@@ -17,9 +17,15 @@ export interface Highlight {
 export function highlight(model: DbmlModel, selection: Selection | null, whole: DbmlModel = model): Highlight | null {
   if (!selection) return null
   const { table, field } = selection
-  // A foreign key stands for its own relation; any other field for the whole table.
-  const own = field ? whole.refs.filter((ref) => ref.to.table === table && ref.to.fields.includes(field)).map((ref) => ref.id) : []
-  const refs = model.refs.filter((ref) => (own.length ? own.includes(ref.id) : ref.from.table === table || ref.to.table === table))
+  // A field lights only its own relations: the one it is the foreign key of, or
+  // else those that point at it. The table as a whole lights them all.
+  const at = (end: { table: string; fields: string[] }) => end.table === table && end.fields.includes(field!)
+  let own: Set<string> | undefined
+  if (field) {
+    const foreign = whole.refs.filter((ref) => at(ref.to))
+    own = new Set((foreign.length ? foreign : whole.refs.filter((ref) => at(ref.from))).map((ref) => ref.id))
+  }
+  const refs = model.refs.filter((ref) => (own ? own.has(ref.id) : ref.from.table === table || ref.to.table === table))
 
   const fields = new Map<string, Set<string>>()
   for (const ref of refs) {
@@ -43,37 +49,54 @@ export interface Shown {
 
 /** What is selected and what is under the pointer, together. Only a selection dims the rest. */
 export function shownHighlight(model: DbmlModel, selected: Selection[], hover: Selection | null, whole: DbmlModel = model): Shown {
-  const layers = [...selected, ...(hover ? [hover] : [])].map((selection) => highlight(model, selection, whole)!)
+  // A table or field that was renamed or removed since it was selected counts no more.
+  const there = selected.filter(({ table, field }) =>
+    model.tables.some((item) => item.name === table && (!field || item.fields.some((candidate) => candidate.name === field))),
+  )
+  const layers = [...there, ...(hover ? [hover] : [])].map((selection) => highlight(model, selection, whole)!)
   const fields = new Map<string, Set<string>>()
   for (const layer of layers) {
     for (const [table, names] of layer.fields) fields.set(table, new Set([...(fields.get(table) ?? []), ...names]))
   }
+  // A selected field with nothing to follow is no reason to dim the diagram.
+  const dims = there.some(({ field }, index) => !field || layers[index].refs.size > 0)
   return {
     refs: new Set(layers.flatMap((layer) => [...layer.refs])),
     fields,
-    bright: selected.length ? new Set(layers.flatMap((layer) => [...layer.tables])) : null,
+    bright: dims ? new Set(layers.flatMap((layer) => [...layer.tables])) : null,
   }
 }
 
-/** The selected tables and notes by node id, and the row last clicked. */
+/** The selected tables and notes by node id, and the selected field. */
 export interface Picked {
   nodes: string[]
   field?: { table: string; name: string }
 }
 
-/** The selection after a click on a node; `additive` is Cmd or Ctrl. */
+/**
+ * The selection after a click: on a field of a table when `field` is given,
+ * otherwise on a table header or a note. `additive` is Cmd or Ctrl.
+ */
 export function pickNode(picked: Picked, click: { id: string; field?: string }, additive: boolean): Picked {
+  if (click.field) {
+    const table = click.id.slice(click.id.indexOf(':') + 1)
+    const same = picked.field?.table === table && picked.field.name === click.field
+    // The field alone is selected, not its table; Cmd or Ctrl keeps what was selected.
+    const nodes = additive ? picked.nodes : []
+    // Clicking the selection again clears it.
+    if (same && (additive || !picked.nodes.length)) return { nodes }
+    return { nodes, field: { table, name: click.field } }
+  }
   if (additive) {
     const without = picked.nodes.filter((id) => id !== click.id)
-    return { nodes: without.length < picked.nodes.length ? without : [...picked.nodes, click.id] }
+    return { ...picked, nodes: without.length < picked.nodes.length ? without : [...picked.nodes, click.id] }
   }
-  // Clicking the selection again clears it.
-  if (picked.nodes.length === 1 && picked.nodes[0] === click.id && picked.field?.name === click.field) return { nodes: [] }
-  return { nodes: [click.id], ...(click.field ? { field: { table: click.id.slice(click.id.indexOf(':') + 1), name: click.field } } : {}) }
+  if (picked.nodes.length === 1 && picked.nodes[0] === click.id && !picked.field) return { nodes: [] }
+  return { nodes: [click.id] }
 }
 
-/** The selected tables. The clicked row counts while its table is the only one. */
+/** What the selection lights: each selected table, and the selected field. */
 export function selectionsOf({ nodes, field }: Picked): Selection[] {
-  const tables = nodes.filter((id) => id.startsWith('table:')).map((id) => id.slice('table:'.length))
-  return tables.map((table) => (tables.length === 1 && field?.table === table ? { table, field: field.name } : { table }))
+  const tables = nodes.filter((id) => id.startsWith('table:')).map((id) => ({ table: id.slice('table:'.length) }))
+  return field ? [...tables, { table: field.table, field: field.name }] : tables
 }

@@ -44,8 +44,10 @@ When finishing a roadmap task (a `WK-*` card on the `Wikindie/Roadmap` board), d
 - A comment containing `@generated` forbids write, move, and delete (checked against the file on disk); layout saves stay allowed. Text saved through the API has `@generated` rewritten to `generated`.
 - `<file>.dbml.layout.json` is shared with the dddbml editor extension. `serializeLayout` in `lib/dbmlLayout.ts` reproduces its format byte for byte (plus our `notes`), and table sizes in `components/dbml/geometry.ts` match its sizes; change neither alone. The one exception: composite keys are extra rows that dddbml does not draw, so such tables are taller here. Nothing is written while the schema or the layout file cannot be parsed.
 - `lib/dbmlMerge.ts` is the rule for applying a change to a layout, run by the server and, for what is on screen, by the frontend. It is the only backend module the frontend imports at run time: keep it free of Node APIs and of imports.
-- Diagram logic lives in pure modules under `components/dbml/` (`layout`, `routing`, `selection`, `positions`, `views`, `draft`, `canvas`, `history`, `hints`, `edges`, `geometry`) that `scripts/check-dbml.mjs` imports directly; put behavior there, not in the React components.
+- `@keyword: value` tags in notes are read by the frontend; add a keyword to `NOTE_KEYWORDS` in `components/dbml/noteKeywords.ts`. The model carries notes as written.
+- Diagram logic lives in pure modules under `components/dbml/` (`layout`, `routing`, `selection`, `positions`, `views`, `draft`, `canvas`, `history`, `hints`, `noteKeywords`, `edges`, `geometry`) that `scripts/check-dbml.mjs` imports directly; put behavior there, not in the React components.
 - React Flow's own space-bar panning and node raising are off (`panActivationKeyCode`, `elevateNodesOnSelect`): the first still drags tables, the second draws their lines over other tables.
+- The hint popover sets its anchor with `refs.setPositionReference`: `useFloating` keeps the first element passed in `elements.reference`.
 
 ### Backend (Express 5)
 

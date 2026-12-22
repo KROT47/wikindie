@@ -32,9 +32,13 @@ export function useHints(model: DbmlModel, view: string | null) {
     const { table } = node.data
     const anchor = (event.target as Element).closest('[data-field], [data-hint]')
     const field = anchor?.getAttribute('data-field') ?? undefined
-    setHover((current) => (current?.table === table.name && current.field === field ? current : { table: table.name, field }))
+    // The table as a whole is hovered by its header; the rest of its body is not.
+    setHover((current) => {
+      if (!anchor) return null
+      return current?.table === table.name && current.field === field ? current : { table: table.name, field }
+    })
     const row = field === undefined ? undefined : table.fields.find((item) => item.name === field)
-    const content = row ? fieldHint(row, model.enums) : anchor ? tableHint(table) : null
+    const content = row ? fieldHint(row, model.enums) : anchor ? tableHint(table, model.refs) : null
     timer.over(anchor && content ? { key: JSON.stringify([table.name, field]), anchor, hint: content, hover: { table: table.name, field } } : null)
   }
 

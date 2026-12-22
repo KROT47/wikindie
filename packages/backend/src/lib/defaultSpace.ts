@@ -88,11 +88,15 @@ TablePartial titled [headercolor: #8E44AD] {
   }
 }
 
+// ---------- TypeScript types ----------
+// \`@tsType: Name\` in the note of a column or a table names its TypeScript type.
+// Hover shows it in a section of its own, apart from the rest of the note.
+
 // ---------- Accounts ----------
 
 Table players as P [headercolor: #3498DB] {
-  id int [pk, increment]
-  email varchar(255) [unique, not null, note: 'Used to sign in']
+  id int [pk, increment, note: '@tsType: PlayerId']
+  email varchar(255) [unique, not null, note: 'Used to sign in @tsType: Email']
   nickname varchar(32) [not null]
   // \`>?\`: the referenced side is optional, a player may have no referrer.
   invited_by int [null, ref: >? players.id, note: 'Referral']
@@ -102,7 +106,8 @@ Table players as P [headercolor: #3498DB] {
   score int [default: -1]
   rating "double precision" [default: 1.5]
   banned boolean [not null, default: false]
-  tags text[]
+  tags text[] [note: '@tsType: PlayerTag[]']
+  settings jsonb [note: 'Client preferences @tsType: Record<string, boolean>']
   ~timestamps
   ~soft_delete
 
@@ -116,6 +121,7 @@ Table players as P [headercolor: #3498DB] {
     One row per account. Everything a person owns hangs off this table.
     - email signs in
     - invited_by points at another player
+    @tsType: Player
   '''
 }
 
@@ -127,7 +133,7 @@ Table profiles {
     Shown on the public page.
     Line breaks are kept.
   ''']
-  language varchar(8) [default: 'en']
+  language varchar(8) [default: 'en', note: '@tsType: "en" | "de" | "fr"']
 }
 
 // Two relations to the same table: many to many through a table of its own.
@@ -157,7 +163,7 @@ Table guilds {
 Table guild_members {
   guild_id int
   player_id int
-  role varchar(16) [not null, default: 'member']
+  role varchar(16) [not null, default: 'member', note: '@tsType: "member" | "officer" | "leader"']
 
   indexes {
     (guild_id, player_id) [pk]
@@ -170,7 +176,7 @@ Table messages {
   sender_id int [not null]
   recipient_id int
   reply_to bigint [ref: >? messages.id, note: 'Self reference']
-  body text [not null]
+  body text [not null, note: 'Rendered on the client @tsType: Markdown']
   ~timestamps
   ~soft_delete
 }
@@ -205,7 +211,7 @@ Table items [headercolor: #16A085, note: 'The catalog'] {
   title varchar [not null]
   rarity item_rarity [not null, default: 'common']
   price decimal(10,2)
-  attributes jsonb [default: \`'{}'::jsonb\`]
+  attributes jsonb [default: \`'{}'::jsonb\`, note: '@tsType: ItemAttributes']
 }
 
 // A composite primary key: one row per character and item.
@@ -235,11 +241,12 @@ Table achievements {
   id int [pk, increment]
   ~titled
   points int [not null, default: 10]
+  rewards jsonb [note: 'Granted once @tsType: Reward[]']
 }
 
 // ---------- Shop ----------
 
-Table orders [note: 'Shop purchases'] {
+Table orders [note: 'Shop purchases @tsType: Order'] {
   id int [pk, increment]
   player_id int [not null]
   status order_status [not null, default: 'pending']
@@ -260,8 +267,8 @@ Table order_lines {
 Table payments {
   id uuid [pk, default: \`gen_random_uuid()\`]
   order_id int [not null, unique]
-  amount decimal(10,2) [not null]
-  provider_reference varchar
+  amount decimal(10,2) [not null, note: '@tsType: Money']
+  provider_reference varchar [note: '@tsType: Payments.ProviderRef']
 }
 
 // Quotes allow spaces in table and field names.
@@ -293,8 +300,8 @@ Table auth.identities [note: 'Ways to sign in'] {
   }
 }
 
-Table auth.sessions {
-  id uuid [pk]
+Table auth.sessions [note: '@tsType: Session'] {
+  id uuid [pk, note: '@tsType: SessionId']
   player_id int [not null]
   ip inet
   expires_at timestamptz [not null]
@@ -304,6 +311,7 @@ Table analytics.events {
   id bigint [pk, increment]
   session_id uuid
   name varchar(64) [not null]
+  properties jsonb [note: '@tsType: EventProperties | null']
   happened_at timestamptz [not null]
 }
 
@@ -311,7 +319,7 @@ Table analytics.events {
 Table audit.log {
   id bigint [pk, increment]
   action varchar(64) [not null]
-  payload jsonb
+  payload jsonb [note: 'As it was sent @tsType: Record<string, unknown>']
   matrix int[][]
   at timestamptz [not null, default: \`now()\`]
 }
@@ -319,7 +327,8 @@ Table audit.log {
 // ---------- Relations ----------
 // \`>\` many to one, \`<\` one to many, \`-\` one to one, \`<>\` many to many.
 // A \`?\` on a side means there may be none on that side.
-// Names, actions and notes of a relation are accepted but not drawn; colors are.
+// Colors are drawn, and actions are listed in the table's hint under its foreign keys.
+// Names and notes of a relation are accepted but not shown.
 
 Ref: profiles.player_id - players.id [delete: cascade]
 Ref: players.id < friendships.player_id [delete: cascade, update: cascade]
