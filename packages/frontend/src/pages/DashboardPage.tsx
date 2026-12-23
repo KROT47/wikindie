@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { McpConnectionPanel } from '../components/integrations/McpConnectionPanel'
 import { CodeThemePicker } from '../components/settings/CodeThemePicker'
+import { UtilsPanel } from '../components/settings/UtilsPanel'
 import { Button } from '../components/ui/Button'
 import { Input } from '../components/ui/Input'
 import { PasswordInput } from '../components/ui/PasswordInput'
@@ -11,15 +12,16 @@ import { adminApi, type AdminUser } from '../lib/adminApi'
 import { roleBadgeClass } from '../lib/badges'
 import { formatDate } from '../lib/format'
 import { useScrollRestoration } from '../hooks/useScrollRestoration'
-import { useAuthStore, type Role } from '../lib/store'
+import { canWrite, useAuthStore, type Role } from '../lib/store'
 
 const allRoles: Role[] = ['admin', 'editor', 'readonly']
-type DashboardTab = 'users' | 'keys' | 'ai' | 'appearance' | 'password'
+type DashboardTab = 'users' | 'keys' | 'ai' | 'appearance' | 'password' | 'utils'
 
-function resolveTab(value: string | null, isAdmin: boolean): DashboardTab {
+function resolveTab(value: string | null, isAdmin: boolean, showUtils: boolean): DashboardTab {
   const defaultTab: DashboardTab = isAdmin ? 'users' : 'ai'
-  const requested = value === 'users' || value === 'keys' || value === 'ai' || value === 'appearance' || value === 'password' ? value : defaultTab
+  const requested = value === 'users' || value === 'keys' || value === 'ai' || value === 'appearance' || value === 'password' || value === 'utils' ? value : defaultTab
   if (requested === 'users' && !isAdmin) return defaultTab
+  if (requested === 'utils' && !showUtils) return defaultTab
   return requested
 }
 
@@ -136,12 +138,13 @@ export function DashboardPage() {
   const authKind = useAuthStore((state) => state.authKind)
   const isSso = authKind === 'oidc'
   const isAdmin = role === 'admin'
+  const showUtils = canWrite(role)
   const defaultTab: DashboardTab = isAdmin ? 'users' : 'ai'
 
   const [searchParams, setSearchParams] = useSearchParams()
   const scrollRef = useRef<HTMLElement>(null)
   useScrollRestoration(scrollRef)
-  const tab = resolveTab(searchParams.get('tab'), isAdmin)
+  const tab = resolveTab(searchParams.get('tab'), isAdmin, showUtils)
   const [users, setUsers] = useState<AdminUser[]>([])
   const [apiKeys, setApiKeys] = useState<ApiKeyRecord[]>([])
   const [loading, setLoading] = useState(false)
@@ -169,8 +172,9 @@ export function DashboardPage() {
     items.push({ id: 'ai', label: 'AI Connection' })
     items.push({ id: 'appearance', label: 'Appearance' })
     if (!isSso) items.push({ id: 'password', label: 'Change Password' })
+    if (showUtils) items.push({ id: 'utils', label: 'Utils' })
     return items
-  }, [isAdmin, isSso])
+  }, [isAdmin, isSso, showUtils])
 
   const setTab = (nextTab: DashboardTab) => {
     setSearchParams(nextTab === defaultTab ? {} : { tab: nextTab })
@@ -309,6 +313,8 @@ export function DashboardPage() {
         <McpConnectionPanel showHeader={false} />
       ) : tab === 'appearance' ? (
         <CodeThemePicker />
+      ) : tab === 'utils' ? (
+        <UtilsPanel />
       ) : tab === 'password' && !isSso ? (
         <ChangePasswordForm />
       ) : tab === 'users' ? (

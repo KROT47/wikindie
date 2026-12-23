@@ -115,6 +115,10 @@ The **Appearance** tab of the dashboard sets the code theme, one for the dark ap
 
 A new starter workspace includes `Workspace/Code Examples.md`, with blocks in common languages. `npm run dev` also restores it when it is missing, unless `SPACE_DIR` is set.
 
+## Resaving all documents
+
+The **Utils** tab of the dashboard, shown to admins and editors, has a button that reformats every Markdown file in the workspace: table columns are lined up, and lists, headings, rules and code fences get the style the editor saves. Text inside them, frontmatter and `.dbml` files stay as they are. A file is left untouched, and listed after the run, when formatting it could change what it says.
+
 ## Mermaid diagrams
 
 A fenced code block tagged `mermaid` stays in the Markdown file. Page preview, section preview, and kanban comment preview draw it in the browser. The editor shows the source; the button in the corner of any code block copies its code. In the slash menu, choose **Mermaid diagram** to insert a block with that language.

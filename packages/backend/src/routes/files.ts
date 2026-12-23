@@ -29,6 +29,7 @@ import {
   withKanbanColumnMetadata,
 } from '../lib/kanban.js'
 import { AppError } from '../lib/errors.js'
+import { resaveAll } from '../lib/resave.js'
 import { requirePermission } from '../middleware/permissions.js'
 import { listUsers } from '../lib/users.js'
 
@@ -217,6 +218,10 @@ filesRouter.post('/pages', requirePermission('write'), async (req, res) => {
   if (parentPath && parentPath.trim()) path = await createChildPage(parentPath, cleanName, type === 'board', { icon: cleanIcon })
   else path = await createPage(cleanName, type === 'board', { icon: cleanIcon })
   res.status(201).json({ path })
+})
+
+filesRouter.post('/pages/resave', requirePermission('write'), async (_req, res) => {
+  res.json(await resaveAll())
 })
 
 filesRouter.patch('/page/*path/move', requirePermission('write'), async (req, res) => {

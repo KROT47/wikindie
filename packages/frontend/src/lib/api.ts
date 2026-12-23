@@ -36,6 +36,12 @@ export interface DbmlDocument {
   groupConflict?: string
 }
 
+export interface ResaveResult {
+  resaved: number
+  unchanged: number
+  skipped: Array<{ path: string; reason: string }>
+}
+
 export interface PageSection {
   title: string
   path: string
@@ -282,6 +288,7 @@ export const api = {
   revokeApiKey: (id: string) => request<{ ok: true }>(`/api/auth/apikeys/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   deleteApiKey: (id: string) => request<{ ok: true }>(`/api/auth/apikeys/${encodeURIComponent(id)}/permanent`, { method: 'DELETE' }),
   tree: () => request<{ tree: TreeNode[] }>('/api/tree'),
+  resaveAll: () => request<ResaveResult>('/api/pages/resave', { method: 'POST' }),
   users: () => request<{ users: { username: string }[] }>('/api/users'),
   page: (path: string) => request<PageBundle>(`/api/page/${encodePath(path)}`),
   dbml: (path: string) => request<DbmlDocument>(`/api/dbml/${encodePath(path)}`),
