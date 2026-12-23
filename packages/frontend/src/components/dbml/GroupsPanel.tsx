@@ -22,13 +22,15 @@ interface Props {
   onClose: () => void
   onHover: (pointed: Pointed | undefined) => void
   onShow: (table: DbmlTable) => void
+  /** Null shows the tables without a group. */
+  onShowGroup: (group: string | null) => void
   onColor: (colors: ColorChange) => void
   /** Null takes the table out of its group. */
   onMove: (table: string, group: string | null) => void
 }
 
 /** Every group with its tables: their colors, and which table belongs where. */
-export function GroupsPanel({ model, layout, main, selected, onClose, onHover, onShow, onColor, onMove }: Props) {
+export function GroupsPanel({ model, layout, main, selected, onClose, onHover, onShow, onShowGroup, onColor, onMove }: Props) {
   const [query, setQuery] = useState('')
   const [searching, setSearching] = useState(false)
   const [folded, setFolded] = useState<ReadonlySet<string | null>>(new Set())
@@ -202,7 +204,7 @@ export function GroupsPanel({ model, layout, main, selected, onClose, onHover, o
               <div className="flex items-center">
                 <button
                   type="button"
-                  className="grid h-8 w-5 shrink-0 place-items-center text-text-muted hover:text-text"
+                  className="grid h-7 w-5 shrink-0 place-items-center rounded-md text-text-muted transition hover:bg-surface-hover hover:text-text"
                   aria-label={`${open ? 'Fold' : 'Unfold'} ${group ?? NO_GROUP}`}
                   aria-expanded={open}
                   onMouseDown={(event) => event.preventDefault()}
@@ -221,10 +223,11 @@ export function GroupsPanel({ model, layout, main, selected, onClose, onHover, o
                 )}
                 <button
                   type="button"
-                  className="flex min-w-0 flex-1 items-center justify-between gap-2 py-1.5 pl-1 pr-2 text-left"
-                  tabIndex={-1}
+                  className="flex min-w-0 flex-1 items-center justify-between gap-2 rounded-md py-1.5 pl-1 pr-2 text-left transition not-disabled:hover:bg-surface-hover"
+                  title={tables.length ? 'Show on the diagram' : undefined}
+                  disabled={!tables.length}
                   onMouseDown={(event) => event.preventDefault()}
-                  onClick={() => fold(group)}
+                  onClick={() => onShowGroup(group)}
                 >
                   <span className={`truncate font-semibold ${group === null ? 'text-text-muted' : 'text-text-heading'}`}>{group ?? NO_GROUP}</span>
                   <span className="text-xs text-text-muted">{tables.length}</span>

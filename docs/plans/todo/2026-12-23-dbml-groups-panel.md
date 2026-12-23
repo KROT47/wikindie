@@ -11,7 +11,7 @@ Colors and group membership live in `schema.dbml.wikindie.json`, and could only 
 - A swatch opens a palette with a HEX field and a reset. A hollow swatch means no color of its own: a table then takes `headercolor` or the group's color, a group the color of the schema.
 - A table is dragged to another section (native HTML5 drag, as in the page tree and on boards). The same is in the menu of its row, for touch and the keyboard.
 - **A table that changes group moves on the canvas**, to free space beside its new group, or out of all frames. It stays where it is when that already fits. Otherwise the frame would stretch over the diagram.
-- A click on a name selects the table and brings it to the middle.
+- A click on a name selects the table and brings it to the middle. A click on a group selects its tables and fits its frame beside the panel. Only the arrow folds a section.
 - While the pointer is on a table in the panel, it is outlined and its relations are animated, as for a selection, but all other tables are dimmed, the related ones too. On a group (or "No group") the same goes for all of its tables. It takes the place of the selection while it lasts, and there is no popover.
 - An emptied group stays in the panel, so that tables can come back. It is not drawn.
 - Changes are saved at once. One undo step takes back the group and the position together, and colors too.

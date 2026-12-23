@@ -24,7 +24,7 @@ import { CanvasToolbar } from './CanvasToolbar'
 import { groupColor, tableColor } from './colors'
 import { EdgeControls } from './EdgeControls'
 import { buildEdges } from './edges'
-import { groupFrame, NOTE_SIZE, overlaps, tableSize, type Point } from './geometry'
+import { frameView, groupFrame, NOTE_SIZE, overlaps, tableSize, type Point } from './geometry'
 import { moveTableChange } from './grouping'
 import GroupNode, { type GroupNodeType } from './GroupNode'
 import { GroupsPanel } from './GroupsPanel'
@@ -47,6 +47,8 @@ const edgeTypes: EdgeTypes = { relation: RelationEdge }
 
 /** The panel of tables and groups, `w-72`. */
 const PANEL_WIDTH = 288
+
+const MIN_ZOOM = 0.1
 
 /** How long the canvas takes to move somewhere, in milliseconds. */
 const motion = () => (window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 300)
@@ -259,6 +261,8 @@ export default function DbmlDiagram({ model, layout, view, history, onHistory, o
       setFailure(error instanceof Error ? error.message : 'Failed to lay out the diagram')
     }
   }
+  /** How much of the canvas the open panel takes; on a narrow one it lies over the diagram. */
+  const coveredWidth = () => ((canvas.current?.clientWidth ?? 0) > 640 ? PANEL_WIDTH : 0)
   /** Selects a table and brings it to the middle of what the panel leaves free. */
   const showTable = (table: DbmlTable) => {
     hints.close()
@@ -267,8 +271,23 @@ export default function DbmlDiagram({ model, layout, view, history, onHistory, o
     if (!at || !flow.current) return
     const { width, height } = tableSize(table)
     const zoom = Math.max(flow.current.getZoom(), 0.75)
-    const covered = (canvas.current?.clientWidth ?? 0) > 640 ? PANEL_WIDTH / 2 / zoom : 0
-    void flow.current.setCenter(at.x + width / 2 + covered, at.y + height / 2, { zoom, duration: motion() })
+    void flow.current.setCenter(at.x + width / 2 + coveredWidth() / 2 / zoom, at.y + height / 2, { zoom, duration: motion() })
+  }
+  /** Selects the tables of a group, or those without one, and fits them in what the panel leaves free. */
+  const showGroup = (group: string | null) => {
+    const members = (visible ?? model).tables.filter((table) => (table.group ?? null) === group)
+    // An emptied group is nowhere on the diagram.
+    if (!members.length) return
+    hints.close()
+    select({ nodes: members.map((table) => `table:${table.name}`) })
+    const rects = members.flatMap((table) => {
+      const at = positions.get(table.name)
+      return at ? [{ ...at, ...tableSize(table) }] : []
+    })
+    if (!rects.length || !flow.current || !canvas.current) return
+    const { clientWidth: width, clientHeight: height } = canvas.current
+    const { x, y, zoom } = frameView(groupFrame(rects), { width, height }, coveredWidth(), MIN_ZOOM)
+    void flow.current.setCenter(x, y, { zoom, duration: motion() })
   }
 
   // What was in the middle of the canvas stays in the middle when it changes size.
@@ -416,7 +435,7 @@ export default function DbmlDiagram({ model, layout, view, history, onHistory, o
         // The schema is text: the diagram cannot connect or delete anything.
         nodesConnectable={false}
         deleteKeyCode={null}
-        minZoom={0.1}
+        minZoom={MIN_ZOOM}
         fitView
       >
         <Background gap={24} />
@@ -472,6 +491,7 @@ export default function DbmlDiagram({ model, layout, view, history, onHistory, o
             }}
             onHover={setPointed}
             onShow={showTable}
+            onShowGroup={showGroup}
             onColor={recolor}
             onMove={(table, group) => void regroup(table, group)}
           />

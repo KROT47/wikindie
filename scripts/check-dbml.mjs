@@ -1087,6 +1087,19 @@ DiagramView part {
     assert.deepEqual([pointedTables(model, { group: 'empty' }), pointedTables(model, { table: 'gone' }), pointedTables(model, undefined)], [null, null, null])
   })
 
+  test('a group is shown whole beside the panel, and a small one is not blown up', () => {
+    const size = { width: 1400, height: 900 }
+    for (const frame of [{ x: 100, y: 50, width: 3000, height: 800 }, { x: -500, y: 0, width: 300, height: 4000 }, { x: 0, y: 0, width: 300, height: 200 }]) {
+      const view = geometry.frameView(frame, size, 288, 0.1)
+      const left = (frame.x - view.x) * view.zoom + size.width / 2
+      const top = (frame.y - view.y) * view.zoom + size.height / 2
+      assert.ok(left >= 63 && left + frame.width * view.zoom <= 1400 - 288 - 63, JSON.stringify(view))
+      assert.ok(top >= 63 && top + frame.height * view.zoom <= 900 - 63, JSON.stringify(view))
+      assert.ok(view.zoom <= 1)
+    }
+    assert.equal(geometry.frameView({ x: 0, y: 0, width: 1e6, height: 10 }, size, 0, 0.1).zoom, 0.1)
+  })
+
   test('undo takes back the group, the position and the color together, and survives storage', async () => {
     const { model, layout } = await read()
     const move = { ...(await moveTableChange(model, settled, 'public.a', 'two')), colors: { tables: { 'public.a': '#abcdef' }, groups: { two: '#123456' } } }

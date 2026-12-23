@@ -60,3 +60,14 @@ export function groupFrame(members: Rect[]): Rect {
 }
 
 export const overlaps = (a: Rect, b: Rect) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
+
+/**
+ * The middle and zoom that show a whole frame on a canvas of this size. `covered` is
+ * the width on the right that the panel takes. A small frame is not blown up.
+ */
+export function frameView(frame: Rect, canvas: Size, covered: number, minZoom: number): Point & { zoom: number } {
+  const margin = 64
+  const free = { width: Math.max(canvas.width - covered - margin * 2, 1), height: Math.max(canvas.height - margin * 2, 1) }
+  const zoom = Math.max(Math.min(free.width / frame.width, free.height / frame.height, 1), minZoom)
+  return { x: frame.x + frame.width / 2 + covered / 2 / zoom, y: frame.y + frame.height / 2, zoom }
+}
