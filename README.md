@@ -243,6 +243,7 @@ Keep this hidden `.wikindie` directory with the rest of your workspace data. Bac
 | `JWT_SECRET` | Dev-only fallback | Secret used to sign session tokens. Required in production. |
 | `SPACE_DIR` | `./space` | Directory containing Markdown workspace files, resolved from the backend process working directory. |
 | `WIKINDIE_INIT_DEFAULT_SPACE` | unset | Set to `true` only when you want to seed the starter/demo workspace into an empty `SPACE_DIR`. |
+| `WIKINDIE_REPO_PATH` | detected | Folder of the workspace inside its git repository, such as `wiki`. "Copy Path" in the page menu puts it before the file's path. Set it in Docker, where only the workspace is mounted and the repository cannot be seen. |
 | `WIKINDIE_PUBLIC_READONLY` | unset | Set to `true` to let anonymous visitors browse read-only while keeping writes behind login. |
 | `WIKINDIE_PUBLIC_DEFAULT_PAGE` | unset | Page path to open from `/` in public showcase mode, such as `Wikindie`. |
 | `WIKINDIE_ALLOWED_HOSTS` | unset | Comma-separated hostnames allowed to serve the app, such as `wiki.example.com`. Unknown hosts return 404. |

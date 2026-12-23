@@ -8,6 +8,8 @@ export type AuthKind = 'local' | 'oidc'
 export interface RuntimeConfig {
   publicReadonly: boolean
   publicDefaultPage: string
+  /** The folder of the workspace inside its git repository; empty when it is the root. */
+  repoPath?: string
   oidcEnabled?: boolean
   oidcButtonLabel?: string
   passwordLogin?: 'on' | 'admin-only'

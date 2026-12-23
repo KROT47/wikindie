@@ -10,6 +10,12 @@ export function nodeIcon(type: TreeNode['type']) {
   return type === 'page' ? 'page' : type
 }
 
+/** The file of a tree node, from the root of the repository that holds the workspace. */
+export function repoFilePath(node: Pick<TreeNode, 'path' | 'index' | 'type'>, repoPath = '') {
+  const file = node.type === 'dbml' ? node.path : node.index ? `${node.path}/_Index.md` : `${node.path}.md`
+  return repoPath ? `${repoPath}/${file}` : file
+}
+
 export function pageUrl(path: string) {
   return `/page/${encodePath(path)}`
 }
@@ -158,6 +164,11 @@ export function relativePageHref(fromPagePath: string, toPagePath: string, index
   const href = [...Array(ups).fill('..'), ...down.map(encodeHrefSegment)].join('/')
   if (!href.startsWith('.') && !href.includes('/')) return `./${href}`
   return href
+}
+
+/** The address of a page to paste elsewhere: Unicode stays readable, spaces are encoded so that the link does not break. */
+export function shareableUrl(pagePath: string, origin: string) {
+  return `${origin}${preserveUnicodeInHref(pageUrl(pagePath))}`
 }
 
 export type ParsedPageHref = {

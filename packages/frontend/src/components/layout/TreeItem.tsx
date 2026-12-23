@@ -1,13 +1,13 @@
 import { useHotkey } from '@tanstack/react-hotkeys'
-import { ChevronRight, Pencil, Trash2, X } from 'lucide-react'
+import { Check, ChevronRight, Copy, Link, Pencil, Trash2, X } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { useEscapeLayer } from '../../hooks/useEscapeLayer'
 import { api, type TreeNode } from '../../lib/api'
 import { setDragPreview } from '../../lib/dragPreview'
 import { getPageDragPayload, hasPageDragPayload, moveDragged, setPageDragPayload, type PageDragPayload } from '../../lib/pageDrag'
-import { canonicalPagePath, nodeIcon, pageUrl, pagePathFromLocation } from '../../lib/paths'
-import { canDelete, canWrite, useAuthStore } from '../../lib/store'
+import { canonicalPagePath, nodeIcon, pageUrl, pagePathFromLocation, repoFilePath, shareableUrl } from '../../lib/paths'
+import { canDelete, canWrite, useAuthStore, useRuntimeConfigStore } from '../../lib/store'
 import { ActionMenu, ActionMenuItem } from '../ui/ActionMenu'
 import { PageIcon } from '../ui/PageIcon'
 
@@ -51,6 +51,35 @@ function validSiblingDrop(source: PageDragPayload, targetPath: string, targetPar
   return true
 }
 
+/** Stays in the open menu for a moment to say how the copying went, then closes it. */
+function CopyItem({ icon, label, value, close }: { icon: React.ReactNode; label: string; value: string; close: () => void }) {
+  const [result, setResult] = useState<null | 'copied' | 'failed'>(null)
+  const closeRef = useRef(close)
+  closeRef.current = close
+
+  useEffect(() => {
+    if (!result) return
+    const timer = window.setTimeout(() => closeRef.current(), result === 'copied' ? 700 : 2000)
+    return () => window.clearTimeout(timer)
+  }, [result])
+
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(value)
+      setResult('copied')
+    } catch {
+      setResult('failed')
+    }
+  }
+
+  return (
+    <ActionMenuItem onSelect={() => void copy()}>
+      {result === 'copied' ? <Check size={15} /> : icon}
+      <span role="status">{result === 'copied' ? 'Copied' : result === 'failed' ? 'Could not copy' : label}</span>
+    </ActionMenuItem>
+  )
+}
+
 type TreeDropMode = 'before' | 'inside' | 'after'
 
 export function TreeItem({
@@ -86,6 +115,7 @@ export function TreeItem({
   const navigate = useNavigate()
   const location = useLocation()
   const role = useAuthStore((state) => state.role)
+  const repoPath = useRuntimeConfigStore((state) => state.config?.repoPath)
   const mayWrite = canWrite(role)
   const mayDelete = canDelete(role)
   // Schema files have no frontmatter, so they take no order and hold no pages.
@@ -389,51 +419,51 @@ export function TreeItem({
           </NavLink>
         )}
 
-        {!node.generated && (mayWrite || mayDelete) && (
-          <ActionMenu
-            align="start"
-            buttonClassName={`mr-0.5 grid size-7 place-items-center rounded-md text-text-muted opacity-100 hover:bg-accent/15 hover:text-text focus-visible:opacity-100 group-focus-within:opacity-100 lg:opacity-0 lg:group-hover:opacity-100 ${collapsed ? 'lg:hidden' : ''}`}
-            label="Page actions"
-            menuClassName="w-[200px]"
-            onClose={() => setConfirmDelete(false)}
-            onOpen={() => setConfirmDelete(false)}
-          >
-            {({ close }) => (
-              <>
-                {mayWrite && (
-                  <>
-                    <ActionMenuItem onSelect={() => { startRename(); close() }}>
-                      <Pencil size={15} /> Rename
-                    </ActionMenuItem>
-                    {!isSchema && (
-                      <>
-                        <ActionMenuItem onSelect={() => { setCreating('page'); setCreateValue(''); setOpen(true); close() }}>
-                          <PageIcon icon="page" /> New page
-                        </ActionMenuItem>
-                        <ActionMenuItem onSelect={() => { setCreating('board'); setCreateValue(''); setOpen(true); close() }}>
-                          <PageIcon icon="board" /> New board
-                        </ActionMenuItem>
-                      </>
-                    )}
-                    <ActionMenuItem onSelect={() => { setMoving(true); close() }}>
-                      <PageIcon icon="folder" /> Move to...
-                    </ActionMenuItem>
-                  </>
-                )}
-                {mayDelete &&
-                  (confirmDelete ? (
-                    <ActionMenuItem danger onSelect={() => { void remove(); close() }}>
-                      <Trash2 size={15} /> Confirm delete
-                    </ActionMenuItem>
-                  ) : (
-                    <ActionMenuItem danger onSelect={() => setConfirmDelete(true)}>
-                      <Trash2 size={15} /> Delete
-                    </ActionMenuItem>
-                  ))}
-              </>
-            )}
-          </ActionMenu>
-        )}
+        <ActionMenu
+          align="start"
+          buttonClassName={`mr-0.5 grid size-7 place-items-center rounded-md text-text-muted opacity-100 hover:bg-accent/15 hover:text-text focus-visible:opacity-100 group-focus-within:opacity-100 lg:opacity-0 lg:group-hover:opacity-100 ${collapsed ? 'lg:hidden' : ''}`}
+          label="Page actions"
+          menuClassName="w-[200px]"
+          onClose={() => setConfirmDelete(false)}
+          onOpen={() => setConfirmDelete(false)}
+        >
+          {({ close }) => (
+            <>
+              {mayMove && (
+                <>
+                  <ActionMenuItem onSelect={() => { startRename(); close() }}>
+                    <Pencil size={15} /> Rename
+                  </ActionMenuItem>
+                  {!isSchema && (
+                    <>
+                      <ActionMenuItem onSelect={() => { setCreating('page'); setCreateValue(''); setOpen(true); close() }}>
+                        <PageIcon icon="page" /> New page
+                      </ActionMenuItem>
+                      <ActionMenuItem onSelect={() => { setCreating('board'); setCreateValue(''); setOpen(true); close() }}>
+                        <PageIcon icon="board" /> New board
+                      </ActionMenuItem>
+                    </>
+                  )}
+                  <ActionMenuItem onSelect={() => { setMoving(true); close() }}>
+                    <PageIcon icon="folder" /> Move to...
+                  </ActionMenuItem>
+                </>
+              )}
+              <CopyItem icon={<Copy size={15} />} label="Copy Path" value={repoFilePath(node, repoPath)} close={close} />
+              <CopyItem icon={<Link size={15} />} label="Copy URL" value={shareableUrl(node.path, window.location.origin)} close={close} />
+              {mayRemove &&
+                (confirmDelete ? (
+                  <ActionMenuItem danger onSelect={() => { void remove(); close() }}>
+                    <Trash2 size={15} /> Confirm delete
+                  </ActionMenuItem>
+                ) : (
+                  <ActionMenuItem danger onSelect={() => setConfirmDelete(true)}>
+                    <Trash2 size={15} /> Delete
+                  </ActionMenuItem>
+                ))}
+            </>
+          )}
+        </ActionMenu>
 
       </div>
 

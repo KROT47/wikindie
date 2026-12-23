@@ -1,6 +1,7 @@
 import type { NextFunction, Request, Response } from 'express'
 import { AppError } from './errors.js'
 import { describeOidcMapping, parseOidcConfig, parsePasswordLoginMode } from './oidc-config.js'
+import { workspaceRepoPath } from './repoPath.js'
 
 const truthyValues = new Set(['1', 'true', 'yes', 'on'])
 
@@ -74,6 +75,7 @@ export function publicConfig() {
   return {
     publicReadonly,
     publicDefaultPage,
+    repoPath: workspaceRepoPath(),
     oidcEnabled: Boolean(oidcConfig),
     oidcButtonLabel: oidcConfig?.buttonLabel ?? '',
     passwordLogin: passwordLoginMode,
