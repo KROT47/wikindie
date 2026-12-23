@@ -11,6 +11,8 @@ export type TableNodeType = Node<
     color?: string
     /** Outside the current selection. */
     dimmed?: boolean
+    /** Whether to outline it, whatever is selected; set while the panel is pointed at. */
+    outlined?: boolean
     /** Fields on a lit relation. */
     lit?: Set<string>
     /** The selected field. */
@@ -28,11 +30,11 @@ function Badge({ children, title }: { children: string; title: string }) {
 }
 
 function TableNode({ data, selected }: NodeProps<TableNodeType>) {
-  const { table, color, dimmed, lit, field } = data
+  const { table, color, dimmed, outlined, lit, field } = data
 
   return (
     <div
-      className={`dbml-node relative cursor-pointer rounded-md border-x border-border bg-card text-text shadow-md transition-opacity ${dimmed ? 'opacity-30' : ''} ${selected ? 'dbml-selected' : ''}`}
+      className={`dbml-node relative cursor-pointer rounded-md border-x border-border bg-card text-text shadow-md transition-opacity ${dimmed ? 'opacity-30' : ''} ${outlined ?? selected ? 'dbml-selected' : ''}`}
       style={{ width: TABLE_WIDTH, borderTop: `${BORDER_TOP}px solid ${color ?? 'var(--color-accent)'}`, borderBottom: `${BORDER_BOTTOM}px solid var(--color-border)` }}
     >
       <div

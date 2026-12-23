@@ -14,9 +14,9 @@ import {
   type ReactFlowInstance,
 } from '@xyflow/react'
 import '@xyflow/react/style.css'
-import { X } from 'lucide-react'
+import { Palette, X } from 'lucide-react'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react'
-import type { DbmlLayout, DbmlModel, EdgeRoute, PositionChange } from '../../lib/api'
+import type { ColorChange, DbmlLayout, DbmlModel, DbmlTable, EdgeRoute, PositionChange } from '../../lib/api'
 import { Spinner } from '../ui/Spinner'
 import { lineAt } from './bends'
 import { effectiveMode, isMainView, tablesMove, type Mode } from './canvas'
@@ -25,13 +25,15 @@ import { groupColor, tableColor } from './colors'
 import { EdgeControls } from './EdgeControls'
 import { buildEdges } from './edges'
 import { groupFrame, NOTE_SIZE, overlaps, tableSize, type Point } from './geometry'
+import { moveTableChange } from './grouping'
 import GroupNode, { type GroupNodeType } from './GroupNode'
+import { GroupsPanel } from './GroupsPanel'
 import { applyChange, autoLayoutChange, changeFor, record, redo, undo, type History } from './history'
 import { arrange, type Placement } from './layout'
 import NoteNode, { type NoteNodeType } from './NoteNode'
 import { positionChange } from './positions'
 import RelationEdge, { type RelationEdgeType } from './RelationEdge'
-import { pickNode, selectionsOf, shownHighlight, withRelations, type Picked } from './selection'
+import { pickNode, pointedHighlight, pointedTables, selectionsOf, shownHighlight, withRelations, type Picked, type Pointed } from './selection'
 import TableNode, { type TableNodeType } from './TableNode'
 import { useDarkTheme } from './useDarkTheme'
 import { useHints } from './useHints'
@@ -42,6 +44,12 @@ type DiagramNode = TableNodeType | GroupNodeType | NoteNodeType
 
 const nodeTypes: NodeTypes = { table: TableNode, 'group-frame': GroupNode, sticky: NoteNode }
 const edgeTypes: EdgeTypes = { relation: RelationEdge }
+
+/** The panel of tables and groups, `w-72`. */
+const PANEL_WIDTH = 288
+
+/** How long the canvas takes to move somewhere, in milliseconds. */
+const motion = () => (window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 300)
 
 /** Frames are drawn from where the tables are now, so they follow a drag. */
 function buildGroups(model: DbmlModel, layout: DbmlLayout, positions: Map<string, Point>): GroupNodeType[] {
@@ -86,6 +94,9 @@ function buildNodes(model: DbmlModel, layout: DbmlLayout, placement: Placement):
   return [...tables, ...notes]
 }
 
+const cornerButton =
+  'pointer-events-auto grid size-9 shrink-0 place-items-center rounded-md border border-border bg-panel text-text-muted shadow-lg transition hover:bg-surface-hover hover:text-text aria-expanded:text-accent'
+
 interface Props {
   model: DbmlModel
   layout: DbmlLayout
@@ -93,7 +104,7 @@ interface Props {
   view: string | null
   history: History
   onHistory: (history: History) => void
-  /** Puts tables and notes where the change says, and saves that if it may. */
+  /** Applies what was changed on the diagram, and saves that if it may. */
   onChange: (change: PositionChange) => void
 }
 
@@ -183,10 +194,16 @@ export default function DbmlDiagram({ model, layout, view, history, onHistory, o
     else if (fullScreen) toggleFullScreen()
   })
 
+  const [panel, setPanel] = useState(false)
+  const [pointed, setPointed] = useState<Pointed>()
+  // Shown in place of the selection for as long as the pointer is there.
+  const preview = useMemo(() => pointedTables(visible ?? model, pointed), [visible, model, pointed])
+
   const shown = useMemo(() => {
+    if (preview) return pointedHighlight(visible ?? model, preview)
     const lines = [line?.key, hoveredLine].filter((key) => key !== undefined)
     return withRelations(shownHighlight(visible ?? model, selected, hints.hover, model), visible ?? model, lines)
-  }, [visible, model, selected, hints.hover, line?.key, hoveredLine])
+  }, [visible, model, selected, hints.hover, line?.key, hoveredLine, preview])
 
   // Current positions, so lines and group frames follow their tables.
   const positions = useMemo(() => new Map(nodes.flatMap((node) => (node.type === 'table' ? [[node.data.table.name, node.position] as const] : []))), [nodes])
@@ -202,8 +219,9 @@ export default function DbmlDiagram({ model, layout, view, history, onHistory, o
   const selectedLine = line && edges.find((edge) => edge.data?.key === line.key)?.data
   const groups = useMemo(() => (placement && visible ? buildGroups(visible, placement.layout, positions) : []), [placement, visible, positions])
 
-  const drawn = useMemo(
-    () => [
+  const drawn = useMemo(() => {
+    const previewed = preview && new Set(preview.map((item) => item.table))
+    return [
       ...groups,
       ...nodes.map((node): DiagramNode => {
         if (node.type !== 'table') return node
@@ -211,12 +229,12 @@ export default function DbmlDiagram({ model, layout, view, history, onHistory, o
         const dimmed = Boolean(shown.bright && !shown.bright.has(name))
         const lit = shown.fields.get(name)
         const clicked = field?.table === name ? field.name : undefined
+        const outlined = previewed && previewed.has(name) !== Boolean(node.selected) ? previewed.has(name) : undefined
         // Untouched tables keep their data, so that they are not drawn again.
-        return dimmed || lit || clicked ? { ...node, data: { ...node.data, dimmed, lit, field: clicked } } : node
+        return dimmed || outlined !== undefined || lit || clicked ? { ...node, data: { ...node.data, dimmed, outlined, lit, field: clicked } } : node
       }),
-    ],
-    [groups, nodes, shown, field],
-  )
+    ]
+  }, [groups, nodes, shown, field, preview])
 
   /** Where everything is, as saved or laid out; a drag in progress does not count. */
   const settledPositions = (): Placement => ({
@@ -231,6 +249,27 @@ export default function DbmlDiagram({ model, layout, view, history, onHistory, o
   // The automatic layout takes a moment, and applies to what is there by then.
   const latest = useRef({ commit, layout })
   latest.current = { commit, layout }
+
+  const recolor = (colors: ColorChange) => commit({ moved: {}, placed: settledPositions(), colors })
+  const regroup = async (table: string, group: string | null) => {
+    try {
+      const change = await moveTableChange(model, settledPositions(), table, group)
+      if (change) latest.current.commit(change)
+    } catch (error) {
+      setFailure(error instanceof Error ? error.message : 'Failed to lay out the diagram')
+    }
+  }
+  /** Selects a table and brings it to the middle of what the panel leaves free. */
+  const showTable = (table: DbmlTable) => {
+    hints.close()
+    select({ nodes: [`table:${table.name}`] })
+    const at = positions.get(table.name)
+    if (!at || !flow.current) return
+    const { width, height } = tableSize(table)
+    const zoom = Math.max(flow.current.getZoom(), 0.75)
+    const covered = (canvas.current?.clientWidth ?? 0) > 640 ? PANEL_WIDTH / 2 / zoom : 0
+    void flow.current.setCenter(at.x + width / 2 + covered, at.y + height / 2, { zoom, duration: motion() })
+  }
 
   // What was in the middle of the canvas stays in the middle when it changes size.
   useLayoutEffect(() => {
@@ -259,8 +298,7 @@ export default function DbmlDiagram({ model, layout, view, history, onHistory, o
   useEffect(() => {
     if (!fit.current) return
     fit.current = false
-    const duration = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 300
-    requestAnimationFrame(() => void flow.current?.fitView({ duration }))
+    requestAnimationFrame(() => void flow.current?.fitView({ duration: motion() }))
   }, [built])
 
   const travel = (direction: typeof undo) => {
@@ -401,18 +439,44 @@ export default function DbmlDiagram({ model, layout, view, history, onHistory, o
         onRedo={() => travel(redo)}
         onToggleFullScreen={toggleFullScreen}
       />
-      {fullScreen && (
+      <div className="dbml-corner pointer-events-none absolute right-3 top-3 z-10 flex max-w-[calc(100%-1.5rem)] flex-col items-end gap-2">
+        {fullScreen && (
+          <button type="button" className={cornerButton} aria-label="Exit full screen" title="Exit full screen" onMouseDown={(event) => event.preventDefault()} onClick={toggleFullScreen}>
+            <X size={18} />
+          </button>
+        )}
         <button
           type="button"
-          className="absolute right-3 top-3 z-10 grid size-9 place-items-center rounded-md border border-border bg-panel text-text-muted shadow-lg transition hover:bg-surface-hover hover:text-text"
-          aria-label="Exit full screen"
-          title="Exit full screen"
+          className={cornerButton}
+          aria-label="Tables and groups"
+          aria-expanded={panel}
+          aria-controls="dbml-groups-panel"
+          title="Tables and groups"
           onMouseDown={(event) => event.preventDefault()}
-          onClick={toggleFullScreen}
+          onClick={() => {
+            setPointed(undefined)
+            setPanel(!panel)
+          }}
         >
-          <X size={18} />
+          <Palette size={18} />
         </button>
-      )}
+        {panel && visible && (
+          <GroupsPanel
+            model={visible}
+            layout={layout}
+            main={main}
+            selected={selected.map((item) => item.table)}
+            onClose={() => {
+              setPointed(undefined)
+              setPanel(false)
+            }}
+            onHover={setPointed}
+            onShow={showTable}
+            onColor={recolor}
+            onMove={(table, group) => void regroup(table, group)}
+          />
+        )}
+      </div>
       {hints.popover}
     </div>
   )

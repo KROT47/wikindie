@@ -3,11 +3,11 @@
 
 import fs from 'node:fs/promises'
 import { AppError } from './errors.js'
-import { mergeLayout, type DbmlLayout, type EdgeLayout, type EdgeRoute, type Point, type PositionChange, type Positions } from './dbmlMerge.js'
+import { mergeLayout, type ColorChange, type DbmlLayout, type EdgeLayout, type EdgeRoute, type Point, type PositionChange, type Positions } from './dbmlMerge.js'
 import { safePath } from './files.js'
 
 export { mergeLayout }
-export type { DbmlLayout, EdgeLayout, EdgeRoute, Point, PositionChange, Positions }
+export type { ColorChange, DbmlLayout, EdgeLayout, EdgeRoute, Point, PositionChange, Positions }
 
 export const emptyLayout = (): DbmlLayout => ({ version: 1, tables: {}, groups: {}, edges: {}, notes: {} })
 
@@ -68,6 +68,8 @@ export function parseLayout(text: string): { layout: DbmlLayout; error?: string 
       ...(Array.isArray(value.tables) ? { tables: value.tables.filter((table): table is string => typeof table === 'string') } : {}),
     }
   }
+  const ungrouped = Array.isArray(raw.ungrouped) ? raw.ungrouped.filter((table): table is string => typeof table === 'string') : []
+  if (ungrouped.length) layout.ungrouped = ungrouped
   for (const [key, value] of entries(raw.edges)) {
     const edge = edgeLayout(value)
     if (Object.keys(edge).length) layout.edges[key] = edge
@@ -113,8 +115,33 @@ export function parseChange(body: unknown): PositionChange {
       }),
     )
   }
+  /** Names to a string, or null. */
+  const choices = (value: unknown, valid: (item: string) => boolean) => {
+    if (!isRecord(value)) throw invalid()
+    return Object.fromEntries(
+      Object.entries(value).map(([name, item]): [string, string | null] => {
+        if (item !== null && !(typeof item === 'string' && valid(item))) throw invalid()
+        return [name, item]
+      }),
+    )
+  }
+  const colors = (value: unknown): ColorChange => {
+    if (!isRecord(value)) throw invalid()
+    // What the diagram draws, names included: undo may bring back one written by hand.
+    const plain = (item: string) => /^(#[0-9a-f]{3,8}|[a-z]+)$/i.test(item)
+    return {
+      ...(value.tables === undefined ? {} : { tables: choices(value.tables, plain) }),
+      ...(value.groups === undefined ? {} : { groups: choices(value.groups, plain) }),
+    }
+  }
   if (!isRecord(body)) throw invalid()
-  return { moved: positions(body.moved), placed: positions(body.placed), ...(body.edges === undefined ? {} : { edges: routes(body.edges) }) }
+  return {
+    moved: positions(body.moved),
+    placed: positions(body.placed),
+    ...(body.edges === undefined ? {} : { edges: routes(body.edges) }),
+    ...(body.colors === undefined ? {} : { colors: colors(body.colors) }),
+    ...(body.grouping === undefined ? {} : { grouping: choices(body.grouping, () => true) }),
+  }
 }
 
 const byName = ([a]: [string, unknown], [b]: [string, unknown]) => (a < b ? -1 : a > b ? 1 : 0)
@@ -164,6 +191,7 @@ export function serializeLayout(layout: DbmlLayout) {
   const sections = [
     section('tables', layout.tables, (_name, table) => inline([...position(table), ...(table.color ? [`"color": ${JSON.stringify(table.color)}`] : [])])),
     section('groups', groups, (_name, group) => groupText(group)),
+    ...(layout.ungrouped?.length ? [`  "ungrouped": [\n${[...layout.ungrouped].sort().map((table) => `    ${JSON.stringify(table)}`).join(',\n')}\n  ]`] : []),
     Object.keys(edges).length ? section('edges', edges, edgeText) : '  "edges": {}',
     ...(Object.keys(layout.notes).length ? [section('notes', layout.notes, (_name, note) => inline(position(note)))] : []),
   ]

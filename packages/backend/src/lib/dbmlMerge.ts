@@ -23,6 +23,8 @@ export interface DbmlLayout {
   tables: Record<string, Point & { color?: string }>
   /** `tables` is missing until the group has been taken from the schema. */
   groups: Record<string, { color?: string; collapsed?: boolean; hidden?: boolean; tables?: string[] }>
+  /** Tables taken out of every group: the schema does not put them back. */
+  ungrouped?: string[]
   edges: Record<string, EdgeLayout>
   notes: Record<string, Point>
 }
@@ -35,12 +37,21 @@ export interface Positions {
   notes?: Record<string, Point>
 }
 
+/** Colors to set by name; null goes back to the color of the schema or the group. */
+export interface ColorChange {
+  tables?: Record<string, string | null>
+  groups?: Record<string, string | null>
+}
+
 /** `moved` was dragged by the user; `placed` is where the other nodes happen to be. */
 export interface PositionChange {
   moved: Positions
   placed: Positions
   /** Bends to set by relation key, after moved tables reset theirs; null removes them. */
   edges?: Record<string, EdgeRoute | null>
+  colors?: ColorChange
+  /** The group to put a table in, by table name; null takes it out of its group. */
+  grouping?: Record<string, string | null>
 }
 
 const own = <T>(record: Record<string, T> | undefined, name: string) => (record && Object.hasOwn(record, name) ? record[name] : undefined)
@@ -93,5 +104,39 @@ export function mergeLayout(layout: DbmlLayout, change: PositionChange, model: {
     else delete edges[key]
   }
 
-  return { ...layout, tables, notes, edges }
+  recolor(tables, change.colors?.tables)
+  const { ungrouped: _ungrouped, ...rest } = layout
+  const { groups, ungrouped } = regroup(layout, change.grouping ?? {}, known)
+  recolor(groups, change.colors?.groups)
+
+  return { ...rest, tables, groups, ...(ungrouped.length ? { ungrouped } : {}), notes, edges }
+}
+
+/** Colors only what is in the layout: a change may be about something gone since. */
+function recolor<T extends { color?: string }>(items: Record<string, T>, colors: Record<string, string | null> = {}) {
+  for (const [name, color] of Object.entries(colors)) {
+    const before = own(items, name)
+    if (!before) continue
+    const { color: _color, ...plain } = before
+    items[name] = (color ? { ...plain, color } : plain) as T
+  }
+}
+
+function regroup(layout: DbmlLayout, grouping: Record<string, string | null>, known: Set<string>) {
+  const groups = { ...layout.groups }
+  const ungrouped = new Set(layout.ungrouped)
+  for (const [table, target] of Object.entries(grouping)) {
+    // Without its group, the table stays where it was.
+    if (!known.has(table) || (target !== null && !own(groups, target)?.tables)) continue
+    for (const [name, group] of Object.entries(groups)) {
+      if (group.tables?.includes(table)) groups[name] = { ...group, tables: group.tables.filter((item) => item !== table) }
+    }
+    if (target === null) {
+      ungrouped.add(table)
+      continue
+    }
+    ungrouped.delete(table)
+    groups[target] = { ...groups[target], tables: [...(groups[target].tables ?? []), table] }
+  }
+  return { groups, ungrouped: [...ungrouped] }
 }

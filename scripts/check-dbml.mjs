@@ -8,7 +8,7 @@ import fs from 'node:fs/promises'
 import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
-import { after, before, describe, mock, test } from 'node:test'
+import { after, before, beforeEach, describe, mock, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { register } from 'tsx/esm/api'
 
@@ -27,7 +27,7 @@ const geometry = await import('../packages/frontend/src/components/dbml/geometry
 const arrangement = await import('../packages/frontend/src/components/dbml/layout.ts')
 const routing = await import('../packages/frontend/src/components/dbml/routing.ts')
 const bends = await import('../packages/frontend/src/components/dbml/bends.ts')
-const { highlight, pickNode, selectionsOf, shownHighlight, withRelations } = await import('../packages/frontend/src/components/dbml/selection.ts')
+const { highlight, pickNode, pointedHighlight, pointedTables, selectionsOf, shownHighlight, withRelations } = await import('../packages/frontend/src/components/dbml/selection.ts')
 const { buildEdges } = await import('../packages/frontend/src/components/dbml/edges.ts')
 const history = await import('../packages/frontend/src/components/dbml/history.ts')
 const canvas = await import('../packages/frontend/src/components/dbml/canvas.ts')
@@ -35,6 +35,8 @@ const hints = await import('../packages/frontend/src/components/dbml/hints.ts')
 const { parseNote } = await import('../packages/frontend/src/components/dbml/noteKeywords.ts')
 const { positionChange } = await import('../packages/frontend/src/components/dbml/positions.ts')
 const { viewModel } = await import('../packages/frontend/src/components/dbml/views.ts')
+const { moveTableChange, panelSections } = await import('../packages/frontend/src/components/dbml/grouping.ts')
+const { groupColor, PALETTE, parseHex, safeColor, tableColor } = await import('../packages/frontend/src/components/dbml/colors.ts')
 const { createDraft } = await import('../packages/frontend/src/components/dbml/draft.ts')
 
 const fixture = await fs.readFile(path.join(root, 'scripts/fixtures/schema.dbml'), 'utf8')
@@ -942,6 +944,171 @@ DiagramView first {
     assert.ok(doc.layoutError)
     assert.deepEqual(doc.model.groups.map((group) => group.name), ['one', 'two'])
     assert.equal(await fs.readFile(layoutFile, 'utf8'), 'nope')
+  })
+})
+
+describe('tables and groups panel', () => {
+  // Two groups side by side, and a table outside them that refers to one.
+  const source = `
+Table a { id int [pk] }
+Table b { id int [pk] }
+Table c { id int [pk] }
+Table shop.d { id int [pk, ref: > a.id] }
+TableGroup one [color: #111111, note: 'First'] {
+  a
+  b
+}
+TableGroup two {
+  c
+}
+DiagramView part {
+  Tables {
+    a
+    shop.d
+  }
+}
+`
+  const file = 'Panel/s.dbml'
+  const layoutFile = path.join(space, `${file}.wikindie.json`)
+  const positions = { 'public.a': { x: 0, y: 0 }, 'public.b': { x: 0, y: 200 }, 'public.c': { x: 1000, y: 0 }, 'shop.d': { x: 500, y: 600 } }
+  const settled = { tables: positions, notes: {} }
+  const read = () => dbmlFiles.readDbmlDocument(file)
+  const save = (change) => dbmlFiles.saveDbmlLayout(file, { moved: {}, placed: {}, ...change })
+  const members = (layout) => Object.fromEntries(Object.entries(layout.groups).map(([name, group]) => [name, group.tables]))
+
+  beforeEach(async () => {
+    await put(file, source)
+    await fs.rm(layoutFile, { force: true })
+    await save({ moved: { tables: positions } })
+  })
+
+  test('a table taken out of a group of the schema stays out, and can come back', async () => {
+    await save({ grouping: { 'public.a': null } })
+    assert.deepEqual(JSON.parse(await fs.readFile(layoutFile, 'utf8')).ungrouped, ['public.a'])
+    const doc = await read()
+    assert.equal(doc.groupConflict, undefined)
+    assert.deepEqual(members(doc.layout), { one: ['public.b'], two: ['public.c'] })
+    assert.equal(doc.model.tables.find((table) => table.name === 'public.a').group, undefined)
+    await save({ grouping: { 'public.a': 'one' } })
+    const back = await read()
+    assert.equal(back.layout.ungrouped, undefined)
+    assert.deepEqual(members(back.layout), { one: ['public.a', 'public.b'], two: ['public.c'] })
+  })
+
+  test('an emptied group stays in the file with its color, and is not drawn', async () => {
+    await save({ grouping: { 'public.a': 'two', 'public.b': null }, colors: { groups: { one: '#abcdef' } } })
+    const doc = await read()
+    assert.deepEqual(doc.layout.groups.one, { color: '#abcdef', tables: [] })
+    assert.deepEqual(doc.model.groups.map((group) => group.name), ['two'])
+    assert.deepEqual(panelSections(doc.model, doc.layout, true).map((section) => [section.group, section.tables.length]), [['one', 0], ['two', 2], [null, 2]])
+  })
+
+  test('a table stays where it was when the group is gone, and unknown names are ignored', async () => {
+    const layout = await save({ grouping: { 'public.a': 'gone', nobody: 'one' }, colors: { tables: { nobody: '#111111' }, groups: { gone: '#111111' } } })
+    assert.deepEqual(members(layout), { one: ['public.a', 'public.b'], two: ['public.c'] })
+    assert.deepEqual([layout.tables.nobody, layout.groups.gone, layout.ungrouped], [undefined, undefined, undefined])
+  })
+
+  test('colors are set and reset, and a drag keeps them', async () => {
+    await save({ colors: { tables: { 'public.a': '#abcdef' }, groups: { one: '#123456', two: '#654321' } } })
+    await save({ moved: { tables: { 'public.a': { x: 5, y: 5 } } } })
+    let { model, layout } = await read()
+    const colorOf = (name) => tableColor(model.tables.find((table) => table.name === name), model, layout)
+    assert.deepEqual([colorOf('public.a'), colorOf('public.b'), colorOf('public.c'), colorOf('shop.d')], ['#abcdef', '#123456', '#654321', undefined])
+    await save({ colors: { tables: { 'public.a': null }, groups: { one: null, two: null } } })
+    ;({ model, layout } = await read())
+    assert.deepEqual(layout.tables['public.a'], { x: 5, y: 5 })
+    // Without a color in the file, the one of the schema is drawn.
+    assert.deepEqual([colorOf('public.a'), groupColor('two', model, layout)], ['#111111', undefined])
+  })
+
+  test('refuses changes of another shape', () => {
+    for (const change of [{ colors: { tables: { a: 'url(x)' } } }, { colors: { groups: { a: 5 } } }, { colors: [] }, { grouping: { a: 1 } }, { grouping: 'one' }]) {
+      assert.throws(() => dbmlLayout.parseChange({ moved: {}, placed: {}, ...change }), status(400))
+    }
+  })
+
+  test('typed colors become #rrggbb, and the palette is made of such', () => {
+    assert.deepEqual(['#ABCDEF', 'abc', ' #a1b2c3 ', '#abcd', 'red', ''].map(parseHex), ['#abcdef', '#aabbcc', '#a1b2c3', undefined, undefined, undefined])
+    for (const color of PALETTE) assert.equal(parseHex(safeColor(color)), color)
+  })
+
+  test('lists groups by name, tables without a group last, and finds both', async () => {
+    const { model, layout } = await read()
+    const list = (...args) => panelSections(...args).map((section) => [section.group, section.tables.map((table) => table.name)])
+    assert.deepEqual(list(model, layout, true), [['one', ['public.a', 'public.b']], ['two', ['public.c']], [null, ['shop.d']]])
+    assert.deepEqual(list(model, layout, true, ' SHOP'), [[null, ['shop.d']]])
+    assert.deepEqual(list(model, layout, true, 'one'), [['one', ['public.a', 'public.b']]])
+    // `public.` is not shown, so it is not searched either.
+    assert.deepEqual(list(model, layout, true, 'public'), [])
+    assert.deepEqual(list(viewModel(model, 'part'), layout, false), [['one', ['public.a']], [null, ['shop.d']]])
+  })
+
+  const frameOf = (names, tables, model) => geometry.groupFrame(names.map((name) => ({ ...tables[name], ...geometry.tableSize(model.tables.find((table) => table.name === name)) })))
+
+  test('a table that changes its group moves beside it, clear of the other tables', async () => {
+    const { model } = await read()
+    const change = await moveTableChange(model, settled, 'public.a', 'two')
+    assert.deepEqual(change.grouping, { 'public.a': 'two' })
+    assert.deepEqual(Object.keys(change.moved.tables), ['public.a'])
+    const after = { ...positions, ...change.moved.tables }
+    const frame = frameOf(['public.a', 'public.c'], after, model)
+    assert.ok(frame.width < 700 && frame.height < 500)
+    assert.equal(geometry.overlaps(frame, frameOf(['public.b'], after, model)), false)
+    assert.equal(geometry.overlaps(frame, frameOf(['shop.d'], after, model)), false)
+  })
+
+  test('a table taken out leaves the frame, and one already in place stays', async () => {
+    const { model } = await read()
+    const between = { ...settled, tables: { ...positions, 'public.a': { x: 0, y: 100 }, 'public.b': { x: 0, y: 0 }, 'public.c': { x: 0, y: 200 } } }
+    const same = { ...model, tables: model.tables.map((table) => (table.name === 'public.c' ? { ...table, group: 'one' } : table)), groups: [{ name: 'one', tables: ['public.a', 'public.b', 'public.c'] }] }
+    const out = await moveTableChange(same, between, 'public.a', null)
+    const after = { ...between.tables, ...out.moved.tables }
+    assert.equal(geometry.overlaps({ ...after['public.a'], ...geometry.tableSize(model.tables[0]) }, frameOf(['public.b', 'public.c'], after, model)), false)
+    // Dragged into the frame first, and then put in the group.
+    const inside = { ...settled, tables: { ...positions, 'shop.d': { x: 0, y: 100 } } }
+    assert.deepEqual((await moveTableChange(model, inside, 'shop.d', 'one')).moved, {})
+    assert.equal(await moveTableChange(model, settled, 'public.a', 'one'), null)
+    assert.equal(await moveTableChange(model, settled, 'shop.d', null), null)
+  })
+
+  test('only the tables pointed at in the panel stay bright, and their relations are lit as for a selection', async () => {
+    const { model } = await dbml.parseDbml(`${source}\nTable e { id int }`)
+    assert.deepEqual(pointedTables(model, { table: 'public.b' }), [{ table: 'public.b' }])
+    const group = pointedTables(model, { group: 'one' })
+    assert.deepEqual(group, [{ table: 'public.a' }, { table: 'public.b' }])
+    const [shown, asSelected] = [pointedHighlight(model, group), shownHighlight(model, group, null)]
+    assert.deepEqual([...shown.bright], ['public.a', 'public.b'])
+    assert.ok(asSelected.bright.has('shop.d'))
+    assert.equal(shown.refs.size, 1)
+    assert.deepEqual([shown.refs, shown.fields], [asSelected.refs, asSelected.fields])
+    assert.deepEqual(pointedTables(model, { group: null }).map((item) => item.table), ['shop.d', 'public.e'])
+    // Nothing is dimmed for an emptied group, or when nothing is pointed at.
+    assert.deepEqual([pointedTables(model, { group: 'empty' }), pointedTables(model, { table: 'gone' }), pointedTables(model, undefined)], [null, null, null])
+  })
+
+  test('undo takes back the group, the position and the color together, and survives storage', async () => {
+    const { model, layout } = await read()
+    const move = { ...(await moveTableChange(model, settled, 'public.a', 'two')), colors: { tables: { 'public.a': '#abcdef' }, groups: { two: '#123456' } } }
+    const done = history.applyChange(layout, move, model, settled)
+    assert.deepEqual(done.step.before, { tables: { 'public.a': positions['public.a'] }, notes: {}, edges: {}, colors: { tables: { 'public.a': null }, groups: { two: null } }, grouping: { 'public.a': 'one' } })
+    const stored = history.parseHistory(JSON.stringify(history.record(history.emptyHistory, done.step)))
+    const moved = applyGroups(model, done.layout)
+    const undone = history.undo(stored, moved.model)
+    const back = history.applyChange(moved.layout, history.changeFor(undone.target, moved.layout), moved.model, moved.layout)
+    assert.deepEqual(back.layout.tables, layout.tables)
+    assert.deepEqual([back.layout.groups.one.tables.toSorted(), back.layout.groups.two], [['public.a', 'public.b'], layout.groups.two])
+    assert.deepEqual(history.redo(undone.history, model).target, done.step.after)
+  })
+
+  test('a color alone is a step, and a broken stored step counts as no history', async () => {
+    const { model, layout } = await read()
+    const change = { moved: {}, placed: {}, colors: { groups: { two: '#123456' } } }
+    const { step, layout: next } = history.applyChange(layout, change, model, settled)
+    assert.deepEqual(step.after.colors, { tables: {}, groups: { two: '#123456' } })
+    assert.equal(history.applyChange(next, change, model, settled).step, null)
+    const broken = { past: [{ ...step, before: { ...step.before, colors: 5 } }], future: [] }
+    assert.deepEqual(history.parseHistory(JSON.stringify(broken)), history.emptyHistory)
   })
 })
 

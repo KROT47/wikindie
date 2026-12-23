@@ -49,6 +49,19 @@ export interface Shown {
   bright: Set<string> | null
 }
 
+/** What the pointer is over in the panel: a table, or a group by its name (null: the tables without one). */
+export type Pointed = { table: string } | { group: string | null }
+
+/**
+ * The tables pointed at in the panel. The diagram outlines them in place of the
+ * selection, and lights them by `pointedHighlight`. Null when there are none, as in an emptied group.
+ */
+export function pointedTables(model: DbmlModel, pointed: Pointed | undefined): Selection[] | null {
+  if (!pointed) return null
+  const tables = model.tables.filter((table) => ('table' in pointed ? table.name === pointed.table : (table.group ?? null) === pointed.group))
+  return tables.length ? tables.map((table) => ({ table: table.name })) : null
+}
+
 /** What is selected and what is under the pointer, together. Only a selection dims the rest. */
 export function shownHighlight(model: DbmlModel, selected: Selection[], hover: Selection | null, whole: DbmlModel = model): Shown {
   // A table or field that was renamed or removed since it was selected counts no more.
@@ -68,6 +81,15 @@ export function shownHighlight(model: DbmlModel, selected: Selection[], hover: S
     bright: dims ? new Set(layers.flatMap((layer) => [...layer.tables])) : null,
   }
 }
+
+/**
+ * What is lit while the panel is pointed at. Relations are, as for a selection, but
+ * only the tables pointed at stay bright, not the ones they are related to.
+ */
+export const pointedHighlight = (model: DbmlModel, pointed: Selection[]): Shown => ({
+  ...shownHighlight(model, pointed, null),
+  bright: new Set(pointed.map((item) => item.table)),
+})
 
 /** Lights relations by their keys on top of what is shown. That alone dims nothing. */
 export function withRelations(shown: Shown, model: DbmlModel, keys: string[]): Shown {

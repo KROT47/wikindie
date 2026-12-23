@@ -133,7 +133,9 @@ function placeMissing(model: DbmlModel, placed: Record<string, Point>, obstacles
       .map(groupFrame)
     const solid = [...present.map(rectOf), ...obstacles]
     const outsiders = [...present.filter((other) => !table.group || other.group !== table.group).map(rectOf), ...obstacles]
-    const clear = (rect: Rect) => !solid.some((other) => overlaps(inflate(rect, GAP / 2), other)) && !frames.some((frame) => overlaps(rect, frame))
+    // Right at the border of a frame, a table without a group would look like part of it.
+    const clear = (rect: Rect) =>
+      !solid.some((other) => overlaps(inflate(rect, GAP / 2), other)) && !frames.some((frame) => overlaps(table.group ? rect : inflate(rect, GAP / 2), frame))
     // Growing a group must not pull a foreign table inside its frame.
     const keepsGroupClean = (rect: Rect) => {
       if (!table.group) return true

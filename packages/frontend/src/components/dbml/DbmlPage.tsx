@@ -1,5 +1,6 @@
 import { ListChecks } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { applyGroups } from '../../../../backend/src/lib/dbmlGroups'
 import { mergeLayout } from '../../../../backend/src/lib/dbmlMerge'
 import { api, type DbmlDocument, type PositionChange } from '../../lib/api'
 import { pageNameFromPath } from '../../lib/paths'
@@ -70,7 +71,7 @@ export function DbmlPage({ path }: { path: string }) {
         if (saving.current === 1) setDoc((current) => current && { ...current, layout })
         setSaveError('')
       } catch (err) {
-        setSaveError(err instanceof Error ? err.message : 'Failed to save positions')
+        setSaveError(err instanceof Error ? err.message : 'Failed to save the layout')
       } finally {
         saving.current--
         if (!saving.current && stale.current) {
@@ -101,7 +102,12 @@ export function DbmlPage({ path }: { path: string }) {
 
   const changeLayout = (change: PositionChange) => {
     // Shown at once, by the rules the server saves it with.
-    setDoc((current) => current?.model ? { ...current, layout: mergeLayout(current.layout, change, current.model) } : current)
+    setDoc((current) => {
+      if (!current?.model) return current
+      const layout = mergeLayout(current.layout, change, current.model)
+      // The model says which group a table is in. It stays the same object for anything else.
+      return { ...current, layout, ...(change.grouping ? { model: applyGroups(current.model, layout).model } : {}) }
+    })
     if (savable) void savePositions(change)
   }
 

@@ -1,5 +1,6 @@
 // Which tables each group holds. The layout file decides; a schema only fills in
-// what the layout does not say yet. Nothing here reads or writes files.
+// what the layout does not say yet. Nothing here reads or writes files. The frontend
+// runs this too, to show a change of group at once: keep it free of Node APIs.
 
 import type { DbmlGroup, DbmlModel, DbmlTable } from './dbml.js'
 import type { DbmlLayout } from './dbmlMerge.js'
@@ -33,21 +34,26 @@ export function applyGroups(model: DbmlModel, layout: DbmlLayout): GroupedSchema
     }),
   )
 
+  // Taken out of every group by the user, which the schema does not override.
+  const ungrouped = (layout.ungrouped ?? []).filter((table) => known.has(table) && !owner.has(table))
+  const settled = new Set(ungrouped)
+
   const conflict = findConflict(model.groups.filter((group) => !groups.get(group.name)?.tables), owner)
 
   if (!conflict) {
     for (const source of model.groups) {
       const saved = groups.get(source.name)
-      const added = source.tables.filter((table) => !owner.has(table))
+      const added = source.tables.filter((table) => !owner.has(table) && !settled.has(table))
       for (const table of added) owner.set(table, source.name)
       if (saved?.tables) groups.set(source.name, { ...saved, tables: [...saved.tables, ...added] })
       else groups.set(source.name, { ...(source.color ? { color: source.color } : {}), ...saved, tables: added })
     }
   }
 
+  const { ungrouped: _ungrouped, ...rest } = layout
   return {
     model: regroup(model, [...groups.keys()], owner),
-    layout: { ...layout, groups: Object.fromEntries(groups) },
+    layout: { ...rest, groups: Object.fromEntries(groups), ...(ungrouped.length ? { ungrouped } : {}) },
     ...(conflict ? { conflict } : {}),
   }
 }

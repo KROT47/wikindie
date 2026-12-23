@@ -626,6 +626,11 @@ body.wikindie-resizing * {
   container-type: inline-size;
 }
 
+/* The panel of tables and groups ends above the minimap. */
+.dbml-corner {
+  max-height: max(18rem, calc(100% - 12.5rem));
+}
+
 @container (max-width: 640px) {
   .dbml-canvas .react-flow__minimap {
     margin-bottom: 4rem;

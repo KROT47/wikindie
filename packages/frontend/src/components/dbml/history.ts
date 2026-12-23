@@ -1,8 +1,8 @@
-// Undo and redo of where things are on the diagram. A step holds only what one
-// action changed: positions, and the bends a move resets. Kept free of React.
+// Undo and redo of what is changed on the diagram. A step holds only what one action
+// changed: positions, the bends a move resets, colors and groups. Kept free of React.
 
 import { mergeLayout } from '../../../../backend/src/lib/dbmlMerge'
-import type { DbmlLayout, DbmlModel, EdgeLayout, EdgeRoute, PositionChange } from '../../lib/api'
+import type { ColorChange, DbmlLayout, DbmlModel, EdgeLayout, EdgeRoute, PositionChange } from '../../lib/api'
 import type { Point } from './geometry'
 import type { Placement } from './layout'
 
@@ -13,6 +13,10 @@ export interface Snapshot {
   notes: Record<string, Point>
   /** Bends and sides by relation key; null where there were none. */
   edges: Record<string, EdgeRoute | null>
+  /** Missing when no color was changed; null where there was none. */
+  colors?: Required<ColorChange>
+  /** The group by table name, null outside groups. Missing when no table changed its group. */
+  grouping?: Record<string, string | null>
 }
 
 export interface Step {
@@ -34,6 +38,12 @@ export function routeOf(edge: EdgeLayout | undefined): EdgeRoute | null {
   return Object.keys(route).length ? route : null
 }
 
+const groupsByTable = (layout: DbmlLayout) =>
+  new Map(Object.entries(layout.groups).flatMap(([name, group]) => (group.tables ?? []).map((table) => [table, name] as const)))
+
+const isEmpty = (snapshot: Snapshot) =>
+  [snapshot.tables, snapshot.notes, snapshot.edges, snapshot.colors?.tables, snapshot.colors?.groups, snapshot.grouping].every((part) => !Object.keys(part ?? {}).length)
+
 const at = ({ x, y }: Point): Point => ({ x, y })
 
 function between(current: Placement, layout: DbmlLayout, next: DbmlLayout): Step | null {
@@ -54,8 +64,26 @@ function between(current: Placement, layout: DbmlLayout, next: DbmlLayout): Step
     before.edges[key] = was
     after.edges[key] = now
   }
-  const changed = [before.tables, before.notes, before.edges].some((part) => Object.keys(part).length)
-  return changed ? { before, after } : null
+  for (const kind of ['tables', 'groups'] as const) {
+    for (const [name, item] of Object.entries(next[kind])) {
+      const was = layout[kind][name]?.color ?? null
+      const now = item.color ?? null
+      if (was === now) continue
+      before.colors ??= { tables: {}, groups: {} }
+      after.colors ??= { tables: {}, groups: {} }
+      before.colors[kind][name] = was
+      after.colors[kind][name] = now
+    }
+  }
+  const [groupsBefore, groupsAfter] = [groupsByTable(layout), groupsByTable(next)]
+  for (const table of new Set([...groupsBefore.keys(), ...groupsAfter.keys()])) {
+    const was = groupsBefore.get(table) ?? null
+    const now = groupsAfter.get(table) ?? null
+    if (was === now) continue
+    before.grouping = { ...before.grouping, [table]: was }
+    after.grouping = { ...after.grouping, [table]: now }
+  }
+  return isEmpty(before) ? null : { before, after }
 }
 
 /**
@@ -70,7 +98,7 @@ export function applyChange(layout: DbmlLayout, change: PositionChange, model: D
 export const record = (history: History, step: Step | null): History =>
   step ? { past: [...history.past, step].slice(-HISTORY_LIMIT), future: [] } : history
 
-/** The part of a snapshot whose tables and notes are still in the schema. */
+/** The part of a snapshot whose tables and notes are still in the schema. Groups live in the layout, which skips unknown ones. */
 function present(snapshot: Snapshot, model: DbmlModel): Snapshot | null {
   const tables = new Set(model.tables.map((table) => table.name))
   const notes = new Set(model.notes.map((note) => note.name))
@@ -79,8 +107,10 @@ function present(snapshot: Snapshot, model: DbmlModel): Snapshot | null {
     tables: keep(snapshot.tables, (name) => tables.has(name)),
     notes: keep(snapshot.notes, (name) => notes.has(name)),
     edges: keep(snapshot.edges, (key) => key.split('|').every((end) => tables.has(end.split('::')[0]))),
+    ...(snapshot.colors ? { colors: { tables: keep(snapshot.colors.tables, (name) => tables.has(name)), groups: snapshot.colors.groups } } : {}),
+    ...(snapshot.grouping ? { grouping: keep(snapshot.grouping, (name) => tables.has(name)) } : {}),
   }
-  return [result.tables, result.notes, result.edges].some((part) => Object.keys(part).length) ? result : null
+  return isEmpty(result) ? null : result
 }
 
 /** Takes the newest step that still applies, dropping those that no longer do. */
@@ -107,6 +137,8 @@ export const changeFor = (target: Snapshot, current: Placement): PositionChange 
   moved: { tables: target.tables, notes: target.notes },
   placed: { tables: current.tables, notes: current.notes },
   edges: target.edges,
+  ...(target.colors ? { colors: target.colors } : {}),
+  ...(target.grouping ? { grouping: target.grouping } : {}),
 })
 
 /** Everything goes to its automatic place, and lines go back to automatic routes. */
@@ -117,7 +149,13 @@ export function autoLayoutChange(layout: DbmlLayout, positions: Placement): Posi
 
 const isRecord = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === 'object' && !Array.isArray(value)
 
-const isSnapshot = (value: unknown) => isRecord(value) && isRecord(value.tables) && isRecord(value.notes) && isRecord(value.edges)
+const isSnapshot = (value: unknown) =>
+  isRecord(value) &&
+  isRecord(value.tables) &&
+  isRecord(value.notes) &&
+  isRecord(value.edges) &&
+  (value.colors === undefined || (isRecord(value.colors) && isRecord(value.colors.tables) && isRecord(value.colors.groups))) &&
+  (value.grouping === undefined || isRecord(value.grouping))
 
 const isStep = (value: unknown) => isRecord(value) && isSnapshot(value.before) && isSnapshot(value.after)
 
