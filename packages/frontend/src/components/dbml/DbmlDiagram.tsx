@@ -17,6 +17,7 @@ import '@xyflow/react/style.css'
 import { Palette, X } from 'lucide-react'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react'
 import type { ColorChange, DbmlLayout, DbmlModel, DbmlTable, EdgeRoute, PositionChange } from '../../lib/api'
+import { redoHotkey, undoHotkey } from '../../lib/hotkeys'
 import { Spinner } from '../ui/Spinner'
 import { lineAt } from './bends'
 import { effectiveMode, isMainView, tablesMove, type Mode } from './canvas'
@@ -326,6 +327,14 @@ export default function DbmlDiagram({ model, layout, view, history, onHistory, o
     onHistory(found.history)
     onChange(changeFor(found.target, settledPositions()))
   }
+  // As the buttons of the panel, and not in the middle of a drag. Always on, or with
+  // nothing to undo the browser would take the key: Safari reopens a closed tab.
+  const press = (direction: typeof undo) => {
+    if (main && bending === undefined && !nodes.some((node) => node.dragging)) travel(direction)
+  }
+  // In a text field these undo what was typed.
+  useHotkey(undoHotkey, () => press(undo), { ignoreInputs: true })
+  useHotkey(redoHotkey, () => press(redo), { ignoreInputs: true })
 
   const saveDrag: OnNodeDrag<DiagramNode> = (_event, _node, dragged) => {
     const moved = new Map(dragged.map((node) => [node.id, node.position]))

@@ -3,6 +3,10 @@ import { getHotkeyManager } from '@tanstack/react-hotkeys'
 /** Opens quick find. On a Mac, Control works as well as Command. */
 export const quickFindHotkey = { default: 'Mod+K', alternates: ['Control+K'] } as const
 
+/** Step through the changes of a diagram. */
+export const undoHotkey = 'Mod+Z'
+export const redoHotkey = 'Mod+Shift+Z'
+
 let layers = 0
 
 /**

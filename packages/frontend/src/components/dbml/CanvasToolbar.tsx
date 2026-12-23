@@ -1,6 +1,8 @@
+import { useFormatForDisplay } from '@tanstack/react-hotkeys'
 import { Check, Hand, LayoutDashboard, Maximize2, Minimize2, MousePointer2, Redo2, Undo2, type LucideIcon } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useEscapeLayer } from '../../hooks/useEscapeLayer'
+import { redoHotkey, undoHotkey } from '../../lib/hotkeys'
 import { toolbarButtons, type ToolbarButton, type ToolbarState } from './canvas'
 
 interface Props extends Omit<ToolbarState, 'confirming'> {
@@ -38,6 +40,8 @@ export function CanvasToolbar({ mode, main, canUndo, canRedo, fullScreen, onTogg
     redo: Redo2,
     screen: fullScreen ? Minimize2 : Maximize2,
   }
+  const formatForDisplay = useFormatForDisplay()
+  const hotkeys: Partial<Record<ToolbarButton['id'], string>> = { undo: formatForDisplay(undoHotkey), redo: formatForDisplay(redoHotkey) }
   const press: Record<ToolbarButton['id'], () => void> = {
     mode: onToggleMode,
     auto: () => {
@@ -75,6 +79,7 @@ export function CanvasToolbar({ mode, main, canUndo, canRedo, fullScreen, onTogg
               className={`pointer-events-none absolute bottom-full left-1/2 mb-2.5 w-max max-w-56 -translate-x-1/2 rounded-md border border-border bg-popover px-2 py-1 text-center text-xs text-text shadow-lg ${asking ? 'block' : confirming ? 'hidden' : 'hidden group-hover:block group-has-focus-visible:block'}`}
             >
               {button.tooltip}
+              {!button.disabled && hotkeys[button.id] && <kbd className="ml-1.5 text-text-muted">{hotkeys[button.id]}</kbd>}
             </span>
           </div>
         )
