@@ -2,6 +2,7 @@ import { useReactFlow, useViewport, ViewportPortal } from '@xyflow/react'
 import { RotateCcw } from 'lucide-react'
 import { useEffect, useRef, type PointerEvent as ReactPointerEvent } from 'react'
 import type { EdgeRoute } from '../../lib/api'
+import { openEscapeLayer } from '../../lib/hotkeys'
 import { handles, nearestPoint, startBend, type Handle } from './bends'
 import type { Point } from './geometry'
 import type { RelationEdgeType } from './RelationEdge'
@@ -52,7 +53,7 @@ export function EdgeControls({ line, at, onPreview, onChange }: Props) {
       window.removeEventListener('pointermove', move)
       window.removeEventListener('pointerup', up)
       window.removeEventListener('pointercancel', cancel)
-      window.removeEventListener('keydown', escape, true)
+      closeEscapeLayer()
       latest.current.onPreview(undefined)
     }
     const up = (next: PointerEvent) => {
@@ -67,17 +68,12 @@ export function EdgeControls({ line, at, onPreview, onChange }: Props) {
     const cancel = (next: PointerEvent) => {
       if (next.pointerId === pointerId) end()
     }
-    const escape = (key: KeyboardEvent) => {
-      if (key.key !== 'Escape') return
-      // Escape gives up the drag only; the line stays selected.
-      key.stopPropagation()
-      end()
-    }
+    // Escape gives up the drag only; the line stays selected.
+    const closeEscapeLayer = openEscapeLayer(end)
     stop.current = end
     window.addEventListener('pointermove', move)
     window.addEventListener('pointerup', up)
     window.addEventListener('pointercancel', cancel)
-    window.addEventListener('keydown', escape, true)
   }
 
   const button = nearestPoint(line.route.points, at)

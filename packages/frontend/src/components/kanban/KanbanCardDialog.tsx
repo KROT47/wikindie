@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Check, X } from 'lucide-react'
+import { useEscapeLayer } from '../../hooks/useEscapeLayer'
 import type { CardPriority, CardType, KanbanCard as Card, TaskComment } from '../../lib/api'
 import { cardTypeOptions } from '../../lib/cardType'
 import { priorityColor } from '../../lib/priority'
@@ -108,14 +109,7 @@ export function KanbanCardDialog({
     setEditingCommentBody('')
   }, [card, open])
 
-  useEffect(() => {
-    if (!open) return
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose()
-    }
-    window.addEventListener('keydown', handleKeyDown)
-    return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [onClose, open])
+  useEscapeLayer(open, onClose)
 
   if (!open) return null
 

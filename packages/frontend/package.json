@@ -1,6 +1,6 @@
 {
   "name": "@wikindie/frontend",
-  "version": "0.7.30",
+  "version": "0.7.31",
   "type": "module",
   "scripts": {
     "dev": "vite --host 0.0.0.0",
@@ -20,6 +20,7 @@
     "@shikijs/themes": "^4.8.2",
     "@shikijs/types": "^4.8.2",
     "@tailwindcss/vite": "^4.0.0",
+    "@tanstack/react-hotkeys": "^1.1.0",
     "@xyflow/react": "^13.1.0",
     "dompurify": "^3.4.17",
     "elkjs": "^0.9.3",

@@ -1,6 +1,8 @@
+import { useHotkey } from '@tanstack/react-hotkeys'
 import { ChevronRight, Pencil, Trash2, X } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { NavLink, useLocation, useNavigate } from 'react-router-dom'
+import { useEscapeLayer } from '../../hooks/useEscapeLayer'
 import { api, type TreeNode } from '../../lib/api'
 import { setDragPreview } from '../../lib/dragPreview'
 import { getPageDragPayload, hasPageDragPayload, moveDragged, setPageDragPayload, type PageDragPayload } from '../../lib/pageDrag'
@@ -79,7 +81,6 @@ export function TreeItem({
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [dragMode, setDragMode] = useState<TreeDropMode | null>(null)
   const [dragging, setDragging] = useState(false)
-  const renameFormRef = useRef<HTMLFormElement>(null)
   const rowRef = useRef<HTMLDivElement>(null)
   const openAtGestureStart = useRef(open)
   const navigate = useNavigate()
@@ -143,24 +144,9 @@ export function TreeItem({
     if (!renaming) setRenameValue(node.title)
   }, [node.title, renaming])
 
-  useEffect(() => {
-    if (!renaming) return
-
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault()
-        cancelRename()
-      }
-      if (event.key === 'Enter') {
-        if (document.activeElement && renameFormRef.current?.contains(document.activeElement)) return
-        event.preventDefault()
-        void submitRename()
-      }
-    }
-
-    window.addEventListener('keydown', handleKeyDown)
-    return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [cancelRename, renaming, submitRename])
+  useEscapeLayer(renaming, cancelRename)
+  // For when the focus has left the name; in the field, Enter submits the form.
+  useHotkey(renaming ? 'Enter' : null, () => void submitRename(), { requireReset: true })
 
   const submitCreate = async () => {
     if (!creating || !mayWrite) return
@@ -342,7 +328,6 @@ export function TreeItem({
         {renaming ? (
           <>
             <form
-              ref={renameFormRef}
               className={`min-w-0 flex-1 ${collapsed ? 'lg:hidden' : ''}`}
               onSubmit={(event) => {
                 event.preventDefault()
@@ -467,7 +452,9 @@ export function TreeItem({
             onChange={(event) => setMoveValue(event.target.value)}
             placeholder="Target parent path"
             onKeyDown={(event) => {
-              if (event.key === 'Escape') setMoving(false)
+              if (event.key !== 'Escape') return
+              event.stopPropagation()
+              setMoving(false)
             }}
           />
           <button className="rounded border border-control-border bg-control px-2 py-1 text-xs text-accent hover:bg-control-hover" type="submit">Move</button>
@@ -489,7 +476,9 @@ export function TreeItem({
             onChange={(event) => setCreateValue(event.target.value)}
             placeholder={creating === 'board' ? 'Board title' : 'Page title'}
             onKeyDown={(event) => {
-              if (event.key === 'Escape') cancelCreate()
+              if (event.key !== 'Escape') return
+              event.stopPropagation()
+              cancelCreate()
             }}
           />
           <button className="rounded border border-control-border bg-control px-2 py-1 text-xs text-accent hover:bg-control-hover" type="submit">Add</button>

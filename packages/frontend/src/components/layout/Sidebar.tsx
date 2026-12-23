@@ -1,8 +1,10 @@
+import { useFormatForDisplay } from '@tanstack/react-hotkeys'
 import { ChevronsDownUp, Github, PanelLeftClose, PanelLeftOpen, Plus, Search, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import logoUrl from '../../assets/wikindie_logo.png'
 import { api } from '../../lib/api'
+import { quickFindHotkey } from '../../lib/hotkeys'
 import { getPageDragPayload, hasPageDragPayload, moveDragged } from '../../lib/pageDrag'
 import { canonicalPagePath, findTreeNode, pagePathFromLocation, pageUrl } from '../../lib/paths'
 import { canWrite, useAuthStore, useFilesStore } from '../../lib/store'
@@ -45,6 +47,7 @@ export function Sidebar({
   const navigate = useNavigate()
   const location = useLocation()
   const mayWrite = canWrite(role)
+  const formatForDisplay = useFormatForDisplay()
 
   const [creating, setCreating] = useState<null | 'page' | 'board'>(null)
   const [createValue, setCreateValue] = useState('')
@@ -256,7 +259,9 @@ export function Sidebar({
                     value={createValue}
                     onChange={(event) => setCreateValue(event.target.value)}
                     onKeyDown={(event) => {
-                      if (event.key === 'Escape') cancelCreate()
+                      if (event.key !== 'Escape') return
+                      event.stopPropagation()
+                      cancelCreate()
                     }}
                     placeholder={creating === 'board' ? 'Board title' : 'Page title'}
                   />
@@ -344,12 +349,12 @@ export function Sidebar({
           <button
             className={`flex min-w-0 flex-1 items-center rounded-md border border-border bg-surface py-1.5 text-text-muted transition hover:border-accent hover:text-text ${collapsed ? 'hidden' : 'gap-2 px-2.5'}`}
             onClick={onSearchOpen}
-            title="Search pages (Ctrl+K)"
+            title={`Search pages (${formatForDisplay(quickFindHotkey)})`}
             type="button"
           >
             <Search size={14} className="shrink-0" />
             <span className="min-w-0 flex-1 truncate text-left text-sm">Search</span>
-            <kbd className="shrink-0 rounded border border-border bg-input px-1.5 py-0.5 text-[10px] text-text-muted">Ctrl K</kbd>
+            <kbd className="shrink-0 rounded border border-border bg-input px-1.5 py-0.5 text-[10px] text-text-muted">{formatForDisplay(quickFindHotkey)}</kbd>
           </button>
           <a
             className="grid size-9 shrink-0 place-items-center rounded-md text-text-muted transition hover:bg-accent/10 hover:text-text"

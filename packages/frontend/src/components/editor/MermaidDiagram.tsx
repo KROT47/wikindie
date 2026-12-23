@@ -1,6 +1,8 @@
+import { useHotkeys } from '@tanstack/react-hotkeys'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Maximize2, Minimize2, Minus, Plus } from 'lucide-react'
+import { useEscapeLayer } from '../../hooks/useEscapeLayer'
 import { Button } from '../ui/Button'
 import { isMermaidLoadError, renderMermaid } from './mermaidRuntime'
 
@@ -15,22 +17,12 @@ function clampScale(value: number) {
   return Math.min(maxScale, Math.max(minScale, value))
 }
 
-function zoomFactorFor(event: KeyboardEvent) {
-  if (event.key === '=') return zoomFactor
-  if (event.key === '-' || event.code === 'NumpadSubtract') return 1 / zoomFactor
-  return null
-}
-
-function panDeltaFor(event: KeyboardEvent) {
-  const step = event.shiftKey ? panStepFast : panStep
-  switch (event.key) {
-    case 'ArrowLeft': return { x: -step, y: 0 }
-    case 'ArrowRight': return { x: step, y: 0 }
-    case 'ArrowUp': return { x: 0, y: step }
-    case 'ArrowDown': return { x: 0, y: -step }
-    default: return null
-  }
-}
+const panKeys = [
+  { key: 'ArrowLeft', x: -1, y: 0 },
+  { key: 'ArrowRight', x: 1, y: 0 },
+  { key: 'ArrowUp', x: 0, y: 1 },
+  { key: 'ArrowDown', x: 0, y: -1 },
+] as const
 
 const wheelLine = 16
 const pinchSensitivity = 0.01
@@ -142,41 +134,29 @@ export function MermaidDiagram({ source }: { source: string }) {
 
   useEffect(() => {
     if (!expanded) return
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault()
-        event.stopImmediatePropagation()
-        closeExpanded()
-        return
-      }
-      if (event.metaKey || event.ctrlKey || event.altKey || event.isComposing) return
-      const target = event.target
-      if (target instanceof HTMLElement && (target.isContentEditable || target.closest('input, textarea, select'))) return
-      const delta = panDeltaFor(event)
-      if (delta) {
-        event.preventDefault()
-        event.stopImmediatePropagation()
-        setPan((current) => {
-          const next = { x: current.x + delta.x, y: current.y + delta.y }
-          panRef.current = next
-          return next
-        })
-        return
-      }
-      const factor = zoomFactorFor(event)
-      if (factor == null) return
-      event.preventDefault()
-      event.stopImmediatePropagation()
-      zoomBy(factor)
-    }
-    window.addEventListener('keydown', onKeyDown, true)
     const frame = window.requestAnimationFrame(() => toggleRef.current?.focus())
     return () => {
-      window.removeEventListener('keydown', onKeyDown, true)
       window.cancelAnimationFrame(frame)
       returnFocus.current?.focus()
     }
-  }, [closeExpanded, expanded, zoomBy])
+  }, [expanded])
+
+  const panBy = (x: number, y: number) => {
+    setPan((current) => {
+      const next = { x: current.x + x, y: current.y + y }
+      panRef.current = next
+      return next
+    })
+  }
+  useEscapeLayer(expanded, closeExpanded)
+  useHotkeys(expanded ? [
+    ...panKeys.flatMap(({ key, x, y }) => [
+      { hotkey: key, callback: () => panBy(x * panStep, y * panStep) },
+      { hotkey: `Shift+${key}` as const, callback: () => panBy(x * panStepFast, y * panStepFast) },
+    ]),
+    { hotkey: '=', callback: () => zoomBy(zoomFactor) },
+    { hotkey: '-', callback: () => zoomBy(1 / zoomFactor) },
+  ] : [])
 
   useEffect(() => {
     const viewport = viewportRef.current

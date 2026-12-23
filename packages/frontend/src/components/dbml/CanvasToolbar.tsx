@@ -1,5 +1,6 @@
 import { Check, Hand, LayoutDashboard, Maximize2, Minimize2, MousePointer2, Redo2, Undo2, type LucideIcon } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
+import { useEscapeLayer } from '../../hooks/useEscapeLayer'
 import { toolbarButtons, type ToolbarButton, type ToolbarState } from './canvas'
 
 interface Props extends Omit<ToolbarState, 'confirming'> {
@@ -21,19 +22,11 @@ export function CanvasToolbar({ mode, main, canUndo, canRedo, fullScreen, onTogg
     const outside = (event: PointerEvent) => {
       if (!autoButton.current?.contains(event.target as Node)) setConfirming(false)
     }
-    const escape = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return
-      // Escape answers the question only; the selection stays.
-      event.stopPropagation()
-      setConfirming(false)
-    }
     window.addEventListener('pointerdown', outside, true)
-    window.addEventListener('keydown', escape, true)
-    return () => {
-      window.removeEventListener('pointerdown', outside, true)
-      window.removeEventListener('keydown', escape, true)
-    }
+    return () => window.removeEventListener('pointerdown', outside, true)
   }, [confirming])
+  // Escape answers the question only; the selection stays.
+  useEscapeLayer(confirming, () => setConfirming(false))
   useEffect(() => {
     if (!main) setConfirming(false)
   }, [main])

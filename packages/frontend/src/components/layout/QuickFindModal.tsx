@@ -1,6 +1,7 @@
 import { Search } from 'lucide-react'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { useEscapeLayer } from '../../hooks/useEscapeLayer'
 import type { TreeNode } from '../../lib/api'
 import { nodeIcon, pageUrl } from '../../lib/paths'
 import { useFilesStore } from '../../lib/store'
@@ -42,6 +43,9 @@ export function QuickFindModal({ open, onClose }: { open: boolean; onClose: () =
     pointer.current.frozen = false
   }, [open])
 
+  // For when the focus has left the dialog; inside it, `onKeyDown` gets the key.
+  useEscapeLayer(open, onClose)
+
   const optionId = (index: number) => `${listId}-option-${index}`
 
   const openPage = (node: TreeNode) => {
@@ -64,6 +68,8 @@ export function QuickFindModal({ open, onClose }: { open: boolean; onClose: () =
     if (event.nativeEvent.isComposing) return
     if (event.key === 'Escape') {
       event.preventDefault()
+      // What is open under the dialog stays open.
+      event.stopPropagation()
       onClose()
       return
     }
@@ -104,7 +110,7 @@ export function QuickFindModal({ open, onClose }: { open: boolean; onClose: () =
   if (!open) return null
 
   return (
-    <div className="fixed inset-0 z-50 grid place-items-start overflow-hidden bg-overlay p-3 md:place-items-center" onClick={onClose}>
+    <div className="fixed inset-0 z-[80] grid place-items-start overflow-hidden bg-overlay p-3 md:place-items-center" onClick={onClose}>
       <div
         role="dialog"
         aria-label="Quick find"

@@ -64,6 +64,7 @@ When finishing a roadmap task (a `WK-*` card on the `Wikindie/Roadmap` board), d
 
 - Entry: `packages/frontend/src/App.tsx`. Auth-gated routes redirect to `/login`; root redirects to `/page/Workspace`.
 - API client: `src/lib/api.ts` uses same-origin `/api/*` paths (Vite proxies in dev, backend serves directly in prod). All requests inject `Authorization: Bearer <token>`; a `401` triggers `logout()`.
+- Hotkeys are TanStack Hotkeys. Anything that opens and closes on Escape calls `useEscapeLayer` (`openEscapeLayer` outside React): the layer opened last gets the key and the ones under it do not. Do not add `keydown` listeners on `window` for Escape: hotkeys listen on `document` and stop the event there. Do not turn on `ignoreDefaultPrevented` for Escape: ProseMirror prevents every Escape, so a dialog would not close from its editor. A focused combobox keeps Escape from all layers, so quick find also handles it in its own `onKeyDown`.
 - State: Zustand. `useAuthStore` persists `token`/`username` in `localStorage` under keys `wikindie:token` and `wikindie:username`. `useFilesStore` holds the page tree.
 - WebSocket file events arrive as Markdown paths like `Page.md` or `Page/_Index.md`; refresh logic in `pages/PageView.tsx` matches against those exact forms.
 - Editor stack: BlockNote (`@blocknote/*`, pinned at 0.50) for the rich editor; `react-markdown` + `remark-gfm` for rendering. Mermaid diagrams are fenced `mermaid` code blocks drawn only in preview by `MarkdownPreview`; do not upgrade BlockNote to get a diagram block.

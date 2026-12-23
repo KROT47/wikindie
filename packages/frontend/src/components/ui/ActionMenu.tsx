@@ -1,6 +1,7 @@
 import { MoreVertical } from 'lucide-react'
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { useEscapeLayer } from '../../hooks/useEscapeLayer'
 
 const actionMenuOpenEvent = 'wikindie:action-menu-open'
 
@@ -82,25 +83,22 @@ export function ActionMenu({
       if (buttonRef.current?.contains(event.target)) return
       close()
     }
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') close()
-    }
     const handleScroll = (event: Event) => {
       if (event.target instanceof Node && menuRef.current?.contains(event.target)) return
       close()
     }
 
     window.addEventListener('pointerdown', handlePointerDown)
-    window.addEventListener('keydown', handleKeyDown)
     window.addEventListener('resize', close)
     window.addEventListener('scroll', handleScroll, true)
     return () => {
       window.removeEventListener('pointerdown', handlePointerDown)
-      window.removeEventListener('keydown', handleKeyDown)
       window.removeEventListener('resize', close)
       window.removeEventListener('scroll', handleScroll, true)
     }
   }, [open])
+
+  useEscapeLayer(open, close)
 
   useLayoutEffect(() => {
     if (!open || !buttonRef.current || !menuRef.current) return

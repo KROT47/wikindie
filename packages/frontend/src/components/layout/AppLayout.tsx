@@ -1,6 +1,8 @@
+import { useHotkey } from '@tanstack/react-hotkeys'
 import { createContext, useContext, useEffect, useMemo, useState } from 'react'
 import { useLocation } from 'react-router-dom'
 import { api } from '../../lib/api'
+import { quickFindHotkey } from '../../lib/hotkeys'
 import { isDbmlPath, pagePathFromLocation } from '../../lib/paths'
 import { useFilesStore } from '../../lib/store'
 import { connectWebSocket } from '../../lib/websocket'
@@ -57,16 +59,8 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     })
   }, [setTree])
 
-  useEffect(() => {
-    const handler = (event: KeyboardEvent) => {
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
-        event.preventDefault()
-        setQuickFindOpen(true)
-      }
-    }
-    window.addEventListener('keydown', handler)
-    return () => window.removeEventListener('keydown', handler)
-  }, [])
+  // With text selected, the editor takes the same keys to add a link.
+  useHotkey(quickFindHotkey, () => setQuickFindOpen(true), { ignoreDefaultPrevented: true })
 
   const closeQuickFind = () => {
     setQuickFindOpen(false)

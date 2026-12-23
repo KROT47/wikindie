@@ -1,3 +1,4 @@
+import { useHotkey } from '@tanstack/react-hotkeys'
 import {
   Background,
   Controls,
@@ -175,19 +176,12 @@ export default function DbmlDiagram({ model, layout, view, history, onHistory, o
   }
 
   // Escape clears the selection first, and leaves full screen when there is none.
-  const escape = useRef(() => {})
-  escape.current = () => {
+  // Outside any scope, so everything opened over the canvas gets the key before it.
+  useHotkey('Escape', () => {
     hints.close()
     if (selectedIds.length || field || line) select({ nodes: [] })
     else if (fullScreen) toggleFullScreen()
-  }
-  useEffect(() => {
-    const clear = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') escape.current()
-    }
-    window.addEventListener('keydown', clear)
-    return () => window.removeEventListener('keydown', clear)
-  }, [])
+  })
 
   const shown = useMemo(() => {
     const lines = [line?.key, hoveredLine].filter((key) => key !== undefined)

@@ -1,6 +1,7 @@
 import { LayoutDashboard, LogIn, LogOut, Moon, Sun } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { useEscapeLayer } from '../../hooks/useEscapeLayer'
 import { useTheme } from '../../hooks/useTheme'
 import { roleBadgeClass } from '../../lib/badges'
 import { api } from '../../lib/api'
@@ -32,17 +33,12 @@ export function AccountMenu({ direction = 'down' }: { direction?: 'up' | 'down' 
       if (!(event.target instanceof Node)) return
       if (!rootRef.current?.contains(event.target)) setOpen(false)
     }
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setOpen(false)
-    }
 
     window.addEventListener('pointerdown', handlePointerDown)
-    window.addEventListener('keydown', handleKeyDown)
-    return () => {
-      window.removeEventListener('pointerdown', handlePointerDown)
-      window.removeEventListener('keydown', handleKeyDown)
-    }
+    return () => window.removeEventListener('pointerdown', handlePointerDown)
   }, [open])
+
+  useEscapeLayer(open, () => setOpen(false))
 
   const { theme, toggle: toggleTheme } = useTheme()
   const ThemeIcon = theme === 'dark' ? Sun : Moon
