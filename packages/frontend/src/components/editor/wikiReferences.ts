@@ -74,8 +74,9 @@ function restoredReferenceFor(label: string, href: string, fallback: string, pag
 
 export function restoreProtectedWikiReferences(value: string, pagePath: string, index = false) {
   return replaceOutsideCode(value, (segment) => segment.replace(
-    /\[((?:\\.|[^\\\]\n])*)\]\(([^)\n]+)\)/g,
-    (match, label: string, href: string) => restoredReferenceFor(label, href, match, pagePath, index),
+    // An image is a file, not a page: its address stays, brackets in the name included.
+    /(?<!\\)!\[(?:\\.|[^\\\]\n])*\]\((?:\\.|[^\\)\n])+\)|\[((?:\\.|[^\\\]\n])*)\]\(([^)\n]+)\)/g,
+    (match, label: string | undefined, href: string) => (label === undefined ? preserveUnicodeInHref(match) : restoredReferenceFor(label, href, match, pagePath, index)),
   ))
 }
 

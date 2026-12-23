@@ -151,6 +151,36 @@ test('image widths and restored wiki links skip every code span', () => {
   assert.equal(wiki.restoreProtectedWikiReferences(restored, 'Notes'), restored)
 })
 
+test('the address of an image survives the editor', () => {
+  const images = ['./x.png', 'x.png', 'img/x.png', '../.wikindie/attachments/pg_1/x.jpg', './my%20shot.png', './снимок.png', './a%20%281%29.png', '/api/attachments/pg_1/att_1/a.png', './a.png#w=300']
+  for (const url of images) {
+    const source = `![alt](${url})`
+    const saved = lists.htmlToMarkdown(markdownToHTML(wiki.protectWikiReferences(source, 'a/B')))
+    assert.equal(wiki.restoreProtectedWikiReferences(saved, 'a/B').trim(), source)
+  }
+  // The serializer escapes brackets. The link still names the same file.
+  const saved = lists.htmlToMarkdown(markdownToHTML('![alt](./a%20(1).png) [page](./X)'))
+  assert.equal(wiki.restoreProtectedWikiReferences(saved, 'a/B').trim(), '![alt](./a%20\\(1\\).png) [page](./X)')
+  assert.match(markdownToHTML(saved), /src="\.\/a%20\(1\)\.png"/)
+})
+
+test('images next to each other are saved on lines of their own', () => {
+  const [a, b, c] = ['a', 'b', 'c'].map((name) => `<img src="./${name}.png" alt="${name}">`)
+  const saved = '![a](./a.png)\n\n![b](./b.png)\n\n![c](./c.png)\n'
+  assert.equal(lists.htmlToMarkdown(a + b + c), saved)
+  assert.equal(lists.htmlToMarkdown(markdownToHTML(saved)), saved, 'saving again changes nothing')
+  assert.equal(lists.htmlToMarkdown(`<p>before</p>${a}${b}<p>after</p>`), 'before\n\n![a](./a.png)\n\n![b](./b.png)\n\nafter\n')
+  assert.equal(lists.htmlToMarkdown(`<ul><li><p>item</p>${a}${b}</li><li><p>next</p></li></ul>`), '- item\n\n  ![a](./a.png)\n\n  ![b](./b.png)\n- next\n')
+  assert.equal(lists.htmlToMarkdown('<a href="/f.pdf">f</a><a href="/g.pdf">g</a><video src="/v.mp4" title="v"></video>'), '[f](/f.pdf)\n\n[g](/g.pdf)\n\n![v](/v.mp4)\n')
+  assert.equal(lists.htmlToMarkdown('<p>see <a href="/f.pdf">f</a> and <a href="/g.pdf">g</a></p>'), 'see [f](/f.pdf) and [g](/g.pdf)\n')
+})
+
+test('the width of an image is kept whatever its name', () => {
+  for (const [url, inMarkdown] of [['./a%20(1).png', './a%20\\(1\\).png'], ['./%D1%84.png', './ф.png'], ['./a%20%281%29.png', './a%20%281%29.png']]) {
+    assert.equal(widths.applyImageWidths(`![a](${inMarkdown})`, new Map([[url, 300]])), `![a](${inMarkdown}#w=300)`)
+  }
+})
+
 test('ordinary links and images outside code still convert', () => {
   const source = 'Visit [[Workspace/Projects]] and ![shot](' + outsideImage + ').'
   const protectedMarkdown = wiki.protectWikiReferences(source, 'Notes')

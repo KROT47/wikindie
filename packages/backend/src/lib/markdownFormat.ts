@@ -96,6 +96,16 @@ function keepText(parent: Nodes, source: string, quotes = 0) {
   }) as typeof parent.children
 }
 
+/** Images with nothing between them are blocks that an earlier editor put on one line. */
+function separateImages(parent: Nodes) {
+  if (!('children' in parent)) return
+  parent.children = (parent.children as RootContent[]).flatMap((node) => {
+    separateImages(node)
+    if (node.type !== 'paragraph' || !node.children.every((child) => child.type === 'image')) return [node]
+    return node.children.map((image) => ({ ...node, children: [image], position: image.position }))
+  }) as typeof parent.children
+}
+
 /** What a document says, without what formatting may change: positions, blank lines in lists, missing table cells. */
 function meaning(root: Root) {
   return JSON.stringify(root, function (key, value) {
@@ -119,6 +129,7 @@ function meaning(root: Root) {
 export function formatMarkdown(markdown: string): string | null {
   const source = markdown.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n')
   const tree = parser.parse(source)
+  separateImages(tree)
   const before = meaning(tree)
   keepText(tree, source)
   const text = serializer.stringify(tree).trimEnd()

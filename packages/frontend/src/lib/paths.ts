@@ -1,3 +1,4 @@
+import { pageTitle } from '../../../backend/src/lib/pageTitle'
 import { encodePath, type TreeNode } from './api'
 
 export function isDbmlPath(path: string) {
@@ -212,6 +213,11 @@ export function safeInternalReturnPath(value: unknown) {
 export function pageNameFromPath(pagePath: string) {
   const parts = pagePath.split('/').filter(Boolean)
   return parts.length ? parts[parts.length - 1] : 'Home'
+}
+
+/** The title a page is shown and saved with. */
+export function titleForPage(title: unknown, pagePath: string) {
+  return pageTitle(title == null ? undefined : String(title), pageNameFromPath(pagePath))
 }
 
 export function breadcrumbsFromPath(pagePath: string) {

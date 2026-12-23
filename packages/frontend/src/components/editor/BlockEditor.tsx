@@ -13,9 +13,10 @@ import { BlockNoteView } from '@blocknote/shadcn'
 import { CornerDownLeft, Link2, Workflow } from 'lucide-react'
 import '@blocknote/shadcn/style.css'
 import './blocknote.css'
-import { api, isAttachmentUrl } from '../../lib/api'
+import { ATTACHMENTS_DIR, isImagePath, pageFile, relativeImageUrl } from '../../../../backend/src/lib/imagePaths'
+import { api } from '../../lib/api'
 import { escapeBreakTags } from '../../lib/lineBreaks'
-import { resolveAttachmentObjectUrl } from '../../lib/attachmentCache'
+import { resolveFileObjectUrl } from '../../lib/attachmentCache'
 import { findTreeNode, previewNavigationHref } from '../../lib/paths'
 import { useFilesStore } from '../../lib/store'
 import { blocksToMarkdown } from './blocksToMarkdown'
@@ -63,13 +64,15 @@ type Props = {
   pageId?: string
   pagePath?: string
   pageIndex?: boolean
+  /** The file the text comes from, when it is not the file of the page. */
+  sourceFile?: string
   value: string
   onChange: (markdown: string) => void
   editable?: boolean
   className?: string
 }
 
-export function BlockEditor({ pageId, pagePath = '', pageIndex, value, onChange, editable = true, className }: Props) {
+export function BlockEditor({ pageId, pagePath = '', pageIndex, sourceFile, value, onChange, editable = true, className }: Props) {
   const navigate = useNavigate()
   const tree = useFilesStore((state) => state.tree)
   const folder = pageIndex ?? Boolean(findTreeNode(tree, pagePath)?.index)
@@ -79,6 +82,8 @@ export function BlockEditor({ pageId, pagePath = '', pageIndex, value, onChange,
   pagePathRef.current = pagePath
   editableRef.current = editable
   folderRef.current = folder
+  const fileRef = useRef('')
+  fileRef.current = sourceFile ?? (pagePath ? pageFile(pagePath, folder) : '')
   const editor = useCreateBlockNote({
     schema,
     links: {
@@ -91,8 +96,19 @@ export function BlockEditor({ pageId, pagePath = '', pageIndex, value, onChange,
         return false
       },
     },
-    uploadFile: pageId ? async (file) => (await api.uploadAttachment(pageId, file)).attachment.url : undefined,
-    resolveFileUrl: pageId ? async (url) => (isAttachmentUrl(url) ? resolveAttachmentObjectUrl(url) : url) : undefined,
+    uploadFile: pageId ? async (file) => {
+      const { attachment } = await api.uploadAttachment(pageId, file)
+      // A relative link shows the image outside Wikindie too. Other files need the download link.
+      if (!isImagePath(attachment.filename) || !fileRef.current) return attachment.url
+      return relativeImageUrl(fileRef.current, `${ATTACHMENTS_DIR}/${attachment.pageId}/${attachment.id}/${attachment.filename}`)
+    } : undefined,
+    resolveFileUrl: async (url) => {
+      try {
+        return (await resolveFileObjectUrl(url, fileRef.current)) ?? url
+      } catch {
+        return url
+      }
+    },
   }, [pageId])
   const patchedEditor = useRef<typeof editor | null>(null)
   if (patchedEditor.current !== editor) {

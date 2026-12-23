@@ -6,7 +6,7 @@ import { assignPageAnchors, decodeFragment, scrollAnchorIntoView } from '../../l
 import { isRestoringScroll, useScrollRestoration } from '../../hooks/useScrollRestoration'
 import { useMobileTaskPanel } from '../layout/AppLayout'
 import { Breadcrumbs } from '../layout/Breadcrumbs'
-import { canonicalPagePath, findTreeNode, nodeIcon, pageNameFromPath, pageUrl } from '../../lib/paths'
+import { canonicalPagePath, findTreeNode, nodeIcon, pageUrl, titleForPage } from '../../lib/paths'
 import { canDelete, canWrite, useAuthStore, useFilesStore } from '../../lib/store'
 import { ActionMenu, ActionMenuItem } from '../ui/ActionMenu'
 import { Button } from '../ui/Button'
@@ -89,10 +89,11 @@ export function Editor({
   const [externalChange, setExternalChange] = useState(false)
   const [childPagesOpen, setChildPagesOpen] = useState(false)
 
-  const [title, setTitle] = useState(String(page.frontmatter.title ?? pageNameFromPath(page.path)))
+  const [title, setTitle] = useState(titleForPage(page.frontmatter.title, page.path))
   const [icon, setIcon] = useState(typeof page.frontmatter.icon === 'string' ? page.frontmatter.icon : '')
   const [metaEditing, setMetaEditing] = useState(false)
   const localWriteEventsToIgnore = useRef(0)
+  const openAfterLoad = useRef<(() => void) | null>(null)
 
   const [sectionDrafts, setSectionDrafts] = useState<Record<string, { title: string; content: string }>>({})
   const [editingSection, setEditingSection] = useState<string | null>(null)
@@ -222,13 +223,34 @@ export function Editor({
     setEditing(false)
     setStatus('saved')
     setExternalChange(false)
-    setTitle(String(page.frontmatter.title ?? pageNameFromPath(page.path)))
+    setTitle(titleForPage(page.frontmatter.title, page.path))
     setIcon(typeof page.frontmatter.icon === 'string' ? page.frontmatter.icon : '')
 
     const nextDrafts: Record<string, { title: string; content: string }> = {}
     for (const section of page.sections) nextDrafts[section.path] = { title: section.title, content: section.content }
     setSectionDrafts(nextDrafts)
+    openAfterLoad.current?.()
+    openAfterLoad.current = null
   }, [page])
+
+  // Images next to the page move to its attachments. Do that before the editor
+  // opens, or its autosave would bring the old links back.
+  const startEditing = async (open: () => void) => {
+    if (!editing && !editingSection && status === 'saved') {
+      try {
+        const { written, page: updated } = await api.movePageImages(page.path)
+        if (written) {
+          localWriteEventsToIgnore.current += written
+          openAfterLoad.current = open
+          onPageChange(updated)
+          return
+        }
+      } catch {
+        // The page can be edited all the same.
+      }
+    }
+    open()
+  }
 
   useEffect(() => {
     onEditingChange?.(editing || Boolean(editingSection) || status === 'dirty' || status === 'saving')
@@ -353,7 +375,7 @@ export function Editor({
             {statusLabel}
           </span>
           {mayWrite && (
-            <ModeToggle className="hidden sm:flex" editing={editing} onEdit={() => setEditing(true)} onPreview={() => void showPreview()} previewDisabled={status === 'saving'} />
+            <ModeToggle className="hidden sm:flex" editing={editing} onEdit={() => void startEditing(() => setEditing(true))} onPreview={() => void showPreview()} previewDisabled={status === 'saving'} />
           )}
           <button
             className="grid size-9 shrink-0 place-items-center rounded-md text-text-muted transition hover:bg-accent/10 hover:text-text xl:hidden"
@@ -373,7 +395,7 @@ export function Editor({
             {({ close }) => (
               <>
                 {mayWrite && (
-                  <ActionMenuItem onSelect={() => { setEditing(true); close() }}>
+                  <ActionMenuItem onSelect={() => { void startEditing(() => setEditing(true)); close() }}>
                     <Pencil size={15} /> Edit
                   </ActionMenuItem>
                 )}
@@ -568,7 +590,7 @@ export function Editor({
                         <Button onClick={() => setEditingSection(null)}>Preview</Button>
                       </>
                     ) : (
-                      mayWrite && <Button onClick={() => setEditingSection(section.path)}>Edit</Button>
+                      mayWrite && <Button onClick={() => void startEditing(() => setEditingSection(section.path))}>Edit</Button>
                     )}
                     {mayDelete && <Button onClick={() => void removeSection(section.path)}>Remove</Button>}
                   </div>
@@ -580,6 +602,7 @@ export function Editor({
                         pageId={page.id}
                         pagePath={page.path}
                         pageIndex={page.index}
+                        sourceFile={`${page.path}/${section.path}`}
                         className="min-h-[180px] w-full"
                         value={draft.content}
                         onChange={(md) => setSectionDrafts((prev) => ({ ...prev, [section.path]: { ...draft, content: md } }))}
@@ -587,7 +610,7 @@ export function Editor({
                     </Suspense>
                   </div>
                 ) : (
-                  <MarkdownPreview content={draft.content} frameless pagePath={page.path} pageIndex={page.index} headingIds={sectionAnchor?.headingIds} />
+                  <MarkdownPreview content={draft.content} frameless pagePath={page.path} pageIndex={page.index} sourceFile={`${page.path}/${section.path}`} headingIds={sectionAnchor?.headingIds} />
                 )}
               </article>
             )

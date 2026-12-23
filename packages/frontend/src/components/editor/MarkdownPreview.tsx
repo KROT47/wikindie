@@ -4,7 +4,8 @@ import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { api, isAttachmentUrl } from '../../lib/api'
 import { createRemarkHeadingIds } from '../../lib/anchors'
-import { resolveAttachmentObjectUrl } from '../../lib/attachmentCache'
+import { pageFile } from '../../../../backend/src/lib/imagePaths'
+import { resolveFileObjectUrl } from '../../lib/attachmentCache'
 import { findTreeNode, previewNavigationHref } from '../../lib/paths'
 import { useFilesStore } from '../../lib/store'
 import { parseImageWidth } from './imageWidths'
@@ -46,30 +47,29 @@ function filenameFromUrl(url: string) {
   }
 }
 
-function AttachmentImage({ src = '', alt = '', style, ...props }: React.ImgHTMLAttributes<HTMLImageElement>) {
+function WikiImage({ src = '', alt = '', style, sourceFile, ...props }: React.ImgHTMLAttributes<HTMLImageElement> & { sourceFile: string }) {
   const { src: cleanSrc, width } = parseImageWidth(src)
-  const isAttachment = Boolean(cleanSrc) && isAttachmentUrl(cleanSrc)
-  // Never render the raw attachment URL: an <img> cannot send the bearer token,
-  // so it would 401. Resolve through the authenticated shared cache first.
-  const [resolvedSrc, setResolvedSrc] = useState(isAttachment ? '' : cleanSrc)
-  const [failed, setFailed] = useState(false)
+  // Undefined while loading, null when the file cannot be loaded.
+  const [resolvedSrc, setResolvedSrc] = useState<string | null>()
+  const failed = resolvedSrc === null
 
   useEffect(() => {
-    if (!isAttachment) {
+    // Never render the address of a workspace file: an <img> cannot send the bearer
+    // token, and a relative one would be read from the address of the page.
+    const file = resolveFileObjectUrl(cleanSrc, sourceFile)
+    if (!file) {
       setResolvedSrc(cleanSrc)
-      setFailed(false)
       return
     }
 
     let cancelled = false
-    setResolvedSrc('')
-    setFailed(false)
-    resolveAttachmentObjectUrl(cleanSrc)
+    setResolvedSrc(undefined)
+    file
       .then((objectUrl) => { if (!cancelled) setResolvedSrc(objectUrl) })
-      .catch(() => { if (!cancelled) setFailed(true) })
+      .catch(() => { if (!cancelled) setResolvedSrc(null) })
 
     return () => { cancelled = true }
-  }, [cleanSrc, isAttachment])
+  }, [cleanSrc, sourceFile])
 
   const sizeStyle = width ? { width, maxWidth: '100%', ...style } : style
 
@@ -151,6 +151,7 @@ export function MarkdownPreview({
   frameless = false,
   pagePath = '',
   pageIndex,
+  sourceFile,
   headingIds,
 }: {
   content: string
@@ -158,10 +159,13 @@ export function MarkdownPreview({
   frameless?: boolean
   pagePath?: string
   pageIndex?: boolean
+  /** The file the text comes from, when it is not the file of the page. */
+  sourceFile?: string
   headingIds?: readonly string[]
 }) {
   const tree = useFilesStore((state) => state.tree)
   const index = pageIndex ?? Boolean(findTreeNode(tree, pagePath)?.index)
+  const file = sourceFile ?? (pagePath ? pageFile(pagePath, index) : '')
   const source = useMemo(() => preparePreviewMarkdown(content), [content])
   const remarkPlugins = useMemo(
     () => (headingIds ? [remarkGfm, remarkBreakTags, createRemarkHeadingIds(headingIds)] : [remarkGfm, remarkBreakTags]),
@@ -181,7 +185,7 @@ export function MarkdownPreview({
       if (isExternalUrl(href)) return <a href={href} target="_blank" rel="noreferrer" {...props}>{children}</a>
       return <a href={href} {...props}>{children}</a>
     },
-    img: ({ src = '', alt = '', ...props }: ComponentPropsWithoutRef<'img'>) => <AttachmentImage src={src} alt={alt} {...props} />,
+    img: ({ src = '', alt = '', ...props }: ComponentPropsWithoutRef<'img'>) => <WikiImage src={src} alt={alt} sourceFile={file} {...props} />,
     pre: ({ children }: { children?: ReactNode }) => {
       const code = fencedCode(children)
       if (!code) return <pre>{children}</pre>
@@ -193,7 +197,7 @@ export function MarkdownPreview({
         <table {...props}>{children}</table>
       </div>
     ),
-  }), [index, pagePath])
+  }), [file, index, pagePath])
 
   return (
     <article className={`markdown-preview ${compact ? 'markdown-preview-compact text-sm' : ''} text-text ${frameless ? '' : 'rounded-md border border-border bg-surface p-5'}`}>

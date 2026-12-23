@@ -23,6 +23,7 @@ import {
   type TaskComment,
   type KanbanColumnStatus,
 } from './kanban.js'
+import { adoptBeforeMove, followMove, withRelativeAttachments } from './images.js'
 
 export const SPACE_DIR = path.resolve(process.env.SPACE_DIR ?? './space')
 
@@ -198,7 +199,8 @@ async function readMarkdownByPath(relativePath: string): Promise<MarkdownFile> {
 async function writeMarkdownByPath(relativePath: string, content: string, frontmatter: Record<string, unknown> = {}) {
   const fullPath = safePath(relativePath)
   await fs.mkdir(path.dirname(fullPath), { recursive: true })
-  const body = Object.keys(frontmatter).length ? matter.stringify(content, frontmatter) : content
+  const text = await withRelativeAttachments(content, relativePath)
+  const body = Object.keys(frontmatter).length ? matter.stringify(text, frontmatter) : text
   await fs.writeFile(fullPath, body.trimEnd() + '\n', 'utf8')
 }
 
@@ -236,7 +238,9 @@ async function ensurePageContainer(pagePath: string) {
   const leafPath = pageToLeafPath(normalized)
   if (await exists(leafPath)) {
     await fs.mkdir(safePath(normalized), { recursive: true })
+    await adoptBeforeMove(normalized)
     await fs.rename(safePath(leafPath), safePath(indexPath))
+    await followMove(leafPath, indexPath)
     return
   }
 
@@ -263,7 +267,7 @@ export async function ensureMoveTargetParent(parentPath: string) {
   throw notFound('Target parent page not found')
 }
 
-function parseSections(frontmatter: Record<string, unknown>): PageSection[] {
+export function parseSections(frontmatter: Record<string, unknown>): PageSection[] {
   const raw = frontmatter.sections
   if (!Array.isArray(raw)) return []
   return raw
@@ -699,11 +703,15 @@ export async function movePage(fromPagePath: string, toPagePath: string) {
   const fromIndex = pageToIndexPath(from)
   const fromLeaf = pageToLeafPath(from)
   if (await exists(fromIndex)) {
+    await adoptBeforeMove(from)
     await moveItem(from, to)
+    await followMove(from, to)
     return
   }
   if (await exists(fromLeaf)) {
+    await adoptBeforeMove(from)
     await moveItem(fromLeaf, pageToLeafPath(to))
+    await followMove(fromLeaf, pageToLeafPath(to))
     return
   }
   throw notFound('Page not found')

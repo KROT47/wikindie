@@ -17,6 +17,7 @@ import { attachmentsRouter } from './routes/attachments.js'
 import { authRouter } from './routes/auth.js'
 import { dbmlRouter } from './routes/dbml.js'
 import { filesRouter } from './routes/files.js'
+import { imagesRouter } from './routes/images.js'
 import { mcpRouter } from './routes/mcp.js'
 import { oidcRouter } from './routes/oidc.js'
 import { recentsRouter } from './routes/recents.js'
@@ -54,6 +55,7 @@ app.use('/api/recents', requireAuthOrPublicRead, recentsRouter)
 app.use('/api/stats', requireAuthOrPublicRead, statsRouter)
 app.use('/api/attachments', requireAuthOrPublicRead, attachmentsRouter)
 
+app.use('/api', requireAuthOrPublicRead, imagesRouter)
 app.use('/api', requireAuthOrPublicRead, filesRouter)
 app.use('/api', requireAuthOrPublicRead, dbmlRouter)
 app.use('/mcp', requireAuth, mcpRouter)

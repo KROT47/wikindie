@@ -1,19 +1,25 @@
 import fs from 'node:fs/promises'
+import { isDeepStrictEqual } from 'node:util'
 import matter from 'gray-matter'
-import { joinStoragePath, safePath } from './files.js'
+import { AGENT_INSTRUCTIONS_PATH, joinStoragePath, pageTitleFromPath, safePath } from './files.js'
+import { adoptAllImages, type AdoptResult } from './images.js'
 import { parseKanban, serializeKanban } from './kanban.js'
 import { formatMarkdown } from './markdownFormat.js'
+import { pageTitle } from './pageTitle.js'
 
 export interface ResaveResult {
   resaved: number
   unchanged: number
   /** Files left as they were, because formatting could have changed what they say. */
   skipped: Array<{ path: string; reason: string }>
+  /** What moving images to attachments did before that. */
+  images: Omit<AdoptResult, 'retry'>
 }
 
 class SkipError extends Error {}
 
-async function markdownFiles(dir = ''): Promise<string[]> {
+/** Every Markdown file of the workspace, sections included. */
+export async function markdownFiles(dir = ''): Promise<string[]> {
   const entries = await fs.readdir(safePath(dir), { withFileTypes: true })
   const found = await Promise.all(
     entries
@@ -54,10 +60,31 @@ function formatPage(content: string) {
   return result
 }
 
-function formatFile(raw: string) {
+/** Sections and the agent instructions are not shown under a title of their own. */
+const hasTitle = (file: string) => !file.includes('/_sections/') && file !== AGENT_INSTRUCTIONS_PATH && file !== '_Index.md'
+
+/** The frontmatter with the title the page should have. Its other lines stay as written. */
+function withTitle(header: string, data: Record<string, unknown>, file: string) {
+  if (!hasTitle(file) || (data.title != null && typeof data.title !== 'string')) return header
+  const title = pageTitle(data.title, pageTitleFromPath(file))
+  if (title === data.title?.trim()) return header
+  const line = matter.stringify('', { title }).split('---\n')[1]
+  if (!header.trim()) return `---\n${line}---\n`
+  const next = /^title:/m.test(header)
+    ? header.replace(/^title:[^\n]*\n/m, () => line)
+    : header.replace(/^id:[^\n]*\n/m.test(header) ? /^id:[^\n]*\n/m : /^---[^\n]*\n/, (start) => start + line)
+  try {
+    // Anything but a plain line, such as a title over several lines, is left alone.
+    return isDeepStrictEqual(matter(next, {}).data, { ...data, title }) ? next : header
+  } catch {
+    return header
+  }
+}
+
+function formatFile(raw: string, file: string) {
   const { content, data } = parseFile(raw)
   // Keep the frontmatter as written: saving it again would turn dates into timestamps and drop comments.
-  const header = raw.slice(0, raw.length - content.length)
+  const header = withTitle(raw.slice(0, raw.length - content.length), data, file)
   const body = data.kanban === true ? formatBoard(content) : formatPage(content)
   const result = header + body
   if (parseFile(result).content !== body) throw new SkipError('Its first line would be read as frontmatter')
@@ -65,11 +92,12 @@ function formatFile(raw: string) {
 }
 
 async function resaveFiles(): Promise<ResaveResult> {
-  const result: ResaveResult = { resaved: 0, unchanged: 0, skipped: [] }
+  const { moved, skipped, written } = await adoptAllImages()
+  const result: ResaveResult = { resaved: 0, unchanged: 0, skipped: [], images: { moved, skipped, written } }
   for (const relativePath of await markdownFiles()) {
     try {
       const raw = await fs.readFile(safePath(relativePath), 'utf8')
-      const formatted = formatFile(raw)
+      const formatted = formatFile(raw, relativePath)
       if (formatted === raw) {
         result.unchanged += 1
         continue
@@ -86,7 +114,7 @@ async function resaveFiles(): Promise<ResaveResult> {
 
 let running: Promise<ResaveResult> | undefined
 
-/** Rewrites every Markdown file in the standard style. A call during a run gets that run's result. */
+/** Moves images to attachments, then rewrites every Markdown file in the standard style and gives pages a title. A call during a run gets that run's result. */
 export function resaveAll() {
   running ??= resaveFiles().finally(() => { running = undefined })
   return running

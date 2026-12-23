@@ -14,9 +14,17 @@ process.env.SPACE_DIR = space
 register()
 
 const { formatMarkdown } = await import('../packages/backend/src/lib/markdownFormat.ts')
-const { resaveAll } = await import('../packages/backend/src/lib/resave.ts')
+const { pageTitle } = await import('../packages/backend/src/lib/pageTitle.ts')
+const { resaveAll: resaveWithImages } = await import('../packages/backend/src/lib/resave.ts')
 const { defaultSpaceFiles } = await import('../packages/backend/src/lib/defaultSpace.ts')
 const { htmlToMarkdown } = await import('../packages/frontend/src/components/editor/blocksToMarkdown.ts')
+
+/** These files have no images to move. `check-images.mjs` checks that part. */
+async function resaveAll() {
+  const { images, ...result } = await resaveWithImages()
+  assert.deepEqual(images.moved, [])
+  return result
+}
 
 after(() => fs.rm(space, { recursive: true, force: true }))
 
@@ -66,6 +74,12 @@ describe('formatMarkdown', () => {
   test('leaves a table with cells past its last column as it is', () => {
     const source = lines('| a | b |', '|---|---|', '| 1 | 2 | 3 |')
     assert.equal(format(lines('* x', '', source)), lines('- x', '', source, ''))
+  })
+
+  test('puts images that touch on lines of their own, like the editor', () => {
+    const source = lines('![a](./a.png)![b \\_](./b.png#w=3 "T")', '', '- item', '', '  ![c](./c.png)![d](./d.png)', '', 'text ![e](./e.png)![f](./f.png)')
+    assert.equal(format(source), lines('![a](./a.png)', '', '![b \\_](./b.png#w=3 "T")', '', '- item', '', '  ![c](./c.png)', '', '  ![d](./d.png)', '', 'text ![e](./e.png)![f](./f.png)', ''))
+    assert.equal(format(lines('![a](./a.png) ![b](./b.png)')), lines('![a](./a.png) ![b](./b.png)', ''))
   })
 
   test('uses the list, rule, heading and code style of the editor', () => {
@@ -150,6 +164,37 @@ describe('formatMarkdown', () => {
   })
 })
 
+describe('pageTitle', () => {
+  test('is made from the name, without a date at its start', () => {
+    const names = {
+      '26_05_02_PLAN': 'PLAN',
+      '2026-02-01 Release notes': 'Release notes',
+      '2026.02.01_X': 'X',
+      '2026_12_17_FEAT_API_SERVER': 'FEAT API SERVER',
+      '20260201-Plan': 'Plan',
+      '01.02.2026 Итоги': 'Итоги',
+      '26_12_22 - UI_SCREENS': 'UI SCREENS',
+      'DATA_MODEL': 'DATA MODEL',
+      'flow-editor-plan': 'flow-editor-plan',
+      'PLAN_26_05_02': 'PLAN 26 05 02',
+    }
+    for (const [name, title] of Object.entries(names)) for (const own of [undefined, null, '', ' ']) assert.equal(pageTitle(own, name), title, name)
+  })
+
+  test('keeps what is not a date, and a name that is only a date', () => {
+    for (const name of ['2026-02-01', '26_05_02', '2026', '26-13-32 x', '1.2.3 release', '20261399 x', '2026-02 report', '12345678 x']) assert.equal(pageTitle('', name), name)
+  })
+
+  test('keeps the title a page has, unless it repeats a name with a date', () => {
+    assert.equal(pageTitle('26 05 02 PLAN', '26_05_02_PLAN'), 'PLAN')
+    assert.equal(pageTitle('26_05_02_Big_Plan', '26_05_02_BIG_PLAN'), 'Big Plan')
+    assert.equal(pageTitle('26 05 02: how it went', '26_05_02_PLAN'), '26 05 02: how it went')
+    assert.equal(pageTitle('26 05 02 PLAN', 'OTHER'), '26 05 02 PLAN')
+    assert.equal(pageTitle('DATA_MODEL', 'DATA_MODEL'), 'DATA_MODEL')
+    assert.equal(pageTitle('2026-02-01', '2026-02-01'), '2026-02-01')
+  })
+})
+
 describe('resaveAll', () => {
   beforeEach(async () => {
     for (const name of await fs.readdir(space)) await fs.rm(path.join(space, name), { recursive: true })
@@ -161,6 +206,8 @@ describe('resaveAll', () => {
   }
   const get = (name) => fs.readFile(path.join(space, name), 'utf8')
 
+  const titled = (title) => `---\ntitle: ${title}\n---\n`
+
   test('formats pages, index pages and sections, and leaves other files alone', async () => {
     const files = ['Page.md', 'Dir/_Index.md', 'Dir/_sections/notes.md', 'plain/Loose.md']
     for (const name of files) await put(name, uglyTable)
@@ -168,7 +215,8 @@ describe('resaveAll', () => {
     await put('schema.dbml', uglyTable)
 
     assert.deepEqual(await resaveAll(), { resaved: 4, unchanged: 0, skipped: [] })
-    for (const name of files) assert.equal(await get(name), neatTable)
+    for (const [name, title] of [['Page.md', 'Page'], ['Dir/_Index.md', 'Dir'], ['plain/Loose.md', 'Loose']]) assert.equal(await get(name), titled(title) + neatTable)
+    assert.equal(await get('Dir/_sections/notes.md'), neatTable)
     assert.equal(await get('.wikindie/hidden.md'), uglyTable)
     assert.equal(await get('schema.dbml'), uglyTable)
   })
@@ -180,8 +228,27 @@ describe('resaveAll', () => {
     assert.equal(await get('Page.md'), header + neatTable)
   })
 
+  test('adds a missing title and changes nothing else in the frontmatter', async () => {
+    const cases = {
+      '26_05_02_PLAN.md': ['---\n# a comment\nid: x\ndate: 2026-01-08 # kept\n---\n', '---\n# a comment\nid: x\ntitle: PLAN\ndate: 2026-01-08 # kept\n---\n'],
+      '26_05_02_DIR/_Index.md': ['---\nicon: x\n---\n', '---\ntitle: DIR\nicon: x\n---\n'],
+      'Empty.md': ['---\ntitle:\nid: x\n---\n', '---\ntitle: Empty\nid: x\n---\n'],
+      '2026-02-01 Repeats.md': ['---\nid: x\ntitle: "2026 02 01 Repeats"\n---\n', '---\nid: x\ntitle: Repeats\n---\n'],
+      '26_05_02_OWN.md': ['---\ntitle: "2026-05-02, how it went"\n---\n', '---\ntitle: "2026-05-02, how it went"\n---\n'],
+      '- odd: #1.md': ['', "---\ntitle: '- odd: #1'\n---\n"],
+      '26_05_02_123.md': ['', "---\ntitle: '123'\n---\n"],
+      'Day.md': ['---\ntitle: 2026-02-01\n---\n', '---\ntitle: 2026-02-01\n---\n'],
+      'Dir/_sections/notes.md': ['', ''],
+      '_AGENT.md': ['---\nhidden: true\n---\n', '---\nhidden: true\n---\n'],
+    }
+    for (const [name, [before]] of Object.entries(cases)) await put(name, `${before}Text\n`)
+    assert.equal((await resaveAll()).resaved, 6)
+    for (const [name, [, after]] of Object.entries(cases)) assert.equal(await get(name), `${after}Text\n`, name)
+    assert.equal((await resaveAll()).resaved, 0)
+  })
+
   test('does not write a page that already has the style', async () => {
-    await put('Page.md', neatTable)
+    await put('Page.md', titled('Page') + neatTable)
     const old = new Date('2020-01-01')
     await fs.utimes(path.join(space, 'Page.md'), old, old)
     assert.deepEqual(await resaveAll(), { resaved: 0, unchanged: 1, skipped: [] })
@@ -189,7 +256,7 @@ describe('resaveAll', () => {
   })
 
   test('formats boards as boards, and skips one that would lose text', async () => {
-    const header = '---\nkanban: true\n---\n'
+    const header = '---\ntitle: B\nkanban: true\n---\n'
     await put('Board.md', `${header}\n## Todo\n\n- Low one  #low\n\n- [WK-1] High one #bug-x #high @ann\n  Details\n\n## Done\n`)
     const withIntro = `${header}Intro text\n\n## Todo\n- A\n`
     await put('Intro.md', withIntro)
@@ -203,7 +270,7 @@ describe('resaveAll', () => {
 
   test('skips what it cannot format safely and carries on', async () => {
     const broken = `---\ntitle: [\n---\n${uglyTable}`
-    // Without frontmatter, a rule at the top would be read as the start of it.
+    // A rule at the top would be read as the start of frontmatter, but the title comes before it.
     const rules = '***\n\ntitle: x\n\n***\n'
     await put('Broken.md', broken)
     await put('Risky.md', risky)
@@ -212,13 +279,13 @@ describe('resaveAll', () => {
 
     for (let pass = 0; pass < 2; pass += 1) {
       const result = await resaveAll()
-      assert.equal(result.resaved, pass ? 0 : 1)
-      assert.deepEqual(result.skipped.map((item) => item.path), ['Broken.md', 'Risky.md', 'Rules.md'])
+      assert.equal(result.resaved, pass ? 0 : 2)
+      assert.deepEqual(result.skipped.map((item) => item.path), ['Broken.md', 'Risky.md'])
       assert.ok(result.skipped.every((item) => item.reason))
     }
     assert.equal(await get('Broken.md'), broken)
     assert.equal(await get('Risky.md'), risky)
-    assert.equal(await get('Rules.md'), rules)
-    assert.equal(await get('Z.md'), neatTable)
+    assert.equal(await get('Rules.md'), `${titled('Rules')}---\n\ntitle: x\n\n---\n`)
+    assert.equal(await get('Z.md'), titled('Z') + neatTable)
   })
 })

@@ -2,6 +2,7 @@ import { useAuthStore, useRuntimeConfigStore } from './store'
 import type { Role, RuntimeConfig } from './store'
 import type { DbmlError, DbmlModel } from '../../../backend/src/lib/dbml'
 import type { DbmlLayout, PositionChange } from '../../../backend/src/lib/dbmlLayout'
+import type { AdoptResult } from '../../../backend/src/lib/images'
 
 export type * from '../../../backend/src/lib/dbml'
 export type { ColorChange, DbmlLayout, EdgeLayout, EdgeRoute, PositionChange } from '../../../backend/src/lib/dbmlLayout'
@@ -36,10 +37,14 @@ export interface DbmlDocument {
   groupConflict?: string
 }
 
+/** What moving images to attachments did. */
+export type ImagesResult = Omit<AdoptResult, 'retry'>
+
 export interface ResaveResult {
   resaved: number
   unchanged: number
   skipped: Array<{ path: string; reason: string }>
+  images: ImagesResult
 }
 
 export interface PageSection {
@@ -288,6 +293,9 @@ export const api = {
   revokeApiKey: (id: string) => request<{ ok: true }>(`/api/auth/apikeys/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   deleteApiKey: (id: string) => request<{ ok: true }>(`/api/auth/apikeys/${encodeURIComponent(id)}/permanent`, { method: 'DELETE' }),
   tree: () => request<{ tree: TreeNode[] }>('/api/tree'),
+  /** Moves images linked by a relative path to the attachments of their pages. */
+  moveAllImages: () => request<ImagesResult>('/api/pages/images', { method: 'POST' }),
+  movePageImages: (path: string) => request<{ written: number; page: PageBundle }>(`/api/page/${encodePath(path)}/images`, { method: 'POST' }),
   resaveAll: () => request<ResaveResult>('/api/pages/resave', { method: 'POST' }),
   users: () => request<{ users: { username: string }[] }>('/api/users'),
   page: (path: string) => request<PageBundle>(`/api/page/${encodePath(path)}`),
@@ -355,6 +363,11 @@ export const api = {
   attachmentBlob: async (url: string) => {
     if (!isAttachmentUrl(url)) throw new Error('Refusing to fetch non-attachment URL')
     return (await binaryRequest(url)).blob()
+  },
+  /** An image of the workspace, and a tag that changes with it. */
+  image: async (path: string) => {
+    const res = await binaryRequest(`/api/images/${encodePath(path)}`)
+    return { blob: await res.blob(), version: res.headers.get('ETag') ?? '' }
   },
   recents: (limit = 10) => request<{ pages: RecentPage[] }>(`/api/recents?limit=${limit}`),
   stats: () => request<{ stats: WorkspaceStats }>('/api/stats'),

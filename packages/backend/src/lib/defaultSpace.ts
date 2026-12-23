@@ -17,6 +17,13 @@ to AI assistants working in this workspace. It is hidden from the wiki UI becaus
 
 Replace this content with the project context, tone, or rules you want agents to follow.
 You can edit this page directly through the MCP \`update_page\` tool (path: \`_AGENT\`).
+
+## Images
+
+- Put the image next to the Markdown file and link to it: \`![Alt text](./image.png)\`.
+- Wikindie later moves it to \`.wikindie/attachments/<page id>/\` and updates the link. This is expected: keep the new link and do not move the file back.
+- Do not write \`/api/attachments/...\` or \`blob:\` links.
+- Move pages through Wikindie: it updates image links. If you move a file directly, fix its image links yourself.
 `,
 }
 

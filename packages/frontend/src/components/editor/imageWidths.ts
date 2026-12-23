@@ -21,6 +21,16 @@ export function parseImageWidth(src: string): { src: string; width?: number } {
   return { src: match[1], width: Number(match[2]) }
 }
 
+// Markdown escapes parentheses, and other letters may be percent-encoded in one of the two.
+function comparableUrl(url: string) {
+  const plain = url.replace(/\\([()])/g, '$1')
+  try {
+    return decodeURI(plain)
+  } catch {
+    return plain
+  }
+}
+
 function withWidthFragment(url: string, width: number): string {
   const base = url.replace(/#w=\d+$/, '')
   return `${base}#w=${Math.round(width)}`
@@ -39,8 +49,9 @@ export function collectImageWidths(blocks: EditorBlockLike[], out = new Map<stri
 
 export function applyImageWidths(markdown: string, widths: Map<string, number>): string {
   if (!widths.size) return markdown
-  return replaceOutsideCode(markdown, (segment) => segment.replace(/(!\[[^\]]*\]\()([^)\s]+)(\))/g, (match, pre: string, url: string, post: string) => {
-    const width = widths.get(url)
+  const known = new Map([...widths].map(([url, width]) => [comparableUrl(url), width]))
+  return replaceOutsideCode(markdown, (segment) => segment.replace(/(!\[[^\]]*\]\()((?:\\.|[^\\)\s])+)(\))/g, (match, pre: string, url: string, post: string) => {
+    const width = known.get(comparableUrl(url))
     return width ? `${pre}${withWidthFragment(url, width)}${post}` : match
   }))
 }

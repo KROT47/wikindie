@@ -30,6 +30,22 @@ const tightLists: Join = (left, right, parent) => {
   return canFollowText(right) ? 0 : 1
 }
 
+// BlockNote writes an image, video or file block as a bare tag. Next to each other
+// they would become one paragraph, so give each its own.
+function separateMedia() {
+  const media = (parent: Root | Element, node: Root['children'][number]) =>
+    node.type === 'element' && (node.tagName === 'img' || node.tagName === 'video' || (node.tagName === 'a' && parent.type === 'root'))
+  const wrap = (parent: Root | Element) => {
+    parent.children = parent.children.map((node) => (media(parent, node) ? { type: 'element', tagName: 'p', properties: {}, children: [node] } : node)) as typeof parent.children
+  }
+  return (tree: Root) => {
+    wrap(tree)
+    visit(tree, 'element', (node) => {
+      if (node.tagName === 'li' || node.tagName === 'blockquote') wrap(node)
+    })
+  }
+}
+
 // Equivalents of BlockNote's three private rehype plugins.
 function blockNoteCleanup() {
   return (tree: Root) => {
@@ -120,6 +136,7 @@ export function htmlToMarkdown(html: string) {
   return String(
     unified()
       .use(rehypeParse, { fragment: true })
+      .use(separateMedia)
       .use(blockNoteCleanup)
       .use(codeInnermost)
       .use(rehypeRemark)

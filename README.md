@@ -117,7 +117,13 @@ A new starter workspace includes `Workspace/Code Examples.md`, with blocks in co
 
 ## Resaving all documents
 
-The **Utils** tab of the dashboard, shown to admins and editors, has a button that reformats every Markdown file in the workspace: table columns are lined up, and lists, headings, rules and code fences get the style the editor saves. Text inside them, frontmatter and `.dbml` files stay as they are. A file is left untouched, and listed after the run, when formatting it could change what it says.
+The **Utils** tab of the dashboard, shown to admins and editors, has a button that moves images to attachments, as described below, and reformats every Markdown file in the workspace: table columns are lined up, and lists, headings, rules and code fences get the style the editor saves. Text inside them and `.dbml` files stay as they are. In frontmatter, a page without a `title` gets one from its file name, without a date at the start: `26_05_02_PLAN.md` becomes `PLAN`. A title that repeats the file name loses the date too; other titles and fields do not change. A file is left untouched, and listed after the run, when formatting it could change what it says.
+
+## Images
+
+Upload an image in the editor, or put it next to the Markdown file and link to it: `![Alt text](./image.png)`. Links are relative, so other Markdown viewers show the image too. Supported types are png, jpg, jpeg, gif, webp, avif and svg.
+
+Five seconds after the last change, Wikindie moves an image it finds next to a page to `.wikindie/attachments/<page id>/` and updates the link. That way the link survives a move of the page, which Wikindie updates as well. The original stays if anything else in the workspace links to it. Images that were there before the server started are moved when their page is edited or moved, or all at once with **Move images** in the **Utils** tab. Links to uploaded images in the old format, `/api/attachments/...`, become relative at the same moments and when a page is saved.
 
 ## Mermaid diagrams
 
@@ -347,6 +353,7 @@ scripts            Repository maintenance and screenshot scripts
 | `npm run typecheck` | Type-check backend and frontend workspaces. |
 | `npm run screenshots` | Capture marketing/launch screenshots via Playwright (requires `playwright` installed; see `scripts/screenshots.mjs`). |
 | `node scripts/check-markdown.mjs` | Check wiki links, heading anchors, icon shortcodes, and image widths. |
+| `node scripts/check-images.mjs` | Check images linked by a relative path and moving them to attachments. |
 | `node scripts/check-highlight.mjs` | Check code highlighting: languages, color contrast, and the DBML grammar. |
 | `node scripts/check-frontend-files.mjs` | Check how the backend serves the built frontend, including files of an earlier build. |
 | `node scripts/check-mermaid.mjs` | Render Mermaid against a running dev server. Set `WIKINDIE_URL` when the app is not on port 5173. |

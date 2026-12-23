@@ -4,7 +4,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import { api, type CardPriority, type CardType, type KanbanBoard as Board, type KanbanCard as Card, type PageBundle, type TaskIdSettings } from '../../lib/api'
 import { cardTypeLabel, cardTypeOptions } from '../../lib/cardType'
 import { createKanbanColumn, getActiveColumnReorderSource, hasColumnDragPayload, isDoneColumn, sortBoardByPriority } from '../../lib/kanban'
-import { breadcrumbsFromPath, findTreeNode, goBack, pageNameFromPath, pageUrl } from '../../lib/paths'
+import { breadcrumbsFromPath, findTreeNode, goBack, pageUrl, titleForPage } from '../../lib/paths'
 import { priorityColor, priorityLabel, priorityRank } from '../../lib/priority'
 import { canWrite, useAuthStore, useFilesStore, useGuestMode, useTaskFiltersStore } from '../../lib/store'
 import { compileSearchRegex, defaultTaskFilters, hasAppliedFilters, matchesKanbanCardFilters, type TaskFilterValues } from '../../lib/taskFilters'
@@ -90,7 +90,7 @@ export function KanbanBoard({
   const [addingColumn, setAddingColumn] = useState(false)
   const [newColumnTitle, setNewColumnTitle] = useState('')
   const [metaEditing, setMetaEditing] = useState(false)
-  const [metaTitle, setMetaTitle] = useState(title || pageNameFromPath(path))
+  const [metaTitle, setMetaTitle] = useState(titleForPage(title, path))
   const [metaIcon, setMetaIcon] = useState(icon || '')
   const [taskIdsEnabled, setTaskIdsEnabled] = useState(() => taskIdSettingsFromFrontmatter(frontmatter, title || path).enabled)
   const [taskIdPrefix, setTaskIdPrefix] = useState(() => taskIdSettingsFromFrontmatter(frontmatter, title || path).prefix)
@@ -109,7 +109,7 @@ export function KanbanBoard({
     [path, tree],
   )
   const showBreadcrumbs = breadcrumbs.length > 1
-  const displayTitle = title || pageNameFromPath(path)
+  const displayTitle = titleForPage(title, path)
   const cardCount = useMemo(() => board.columns.reduce((sum, column) => sum + column.cards.length, 0), [board])
   const doneCount = useMemo(() => board.columns.reduce((sum, column) => sum + (isDoneColumn(column) ? column.cards.filter((card) => !card.archived).length : 0), 0), [board])
   const archivedCount = useMemo(() => board.columns.reduce((sum, column) => sum + column.cards.filter((card) => card.archived).length, 0), [board])
@@ -152,7 +152,7 @@ export function KanbanBoard({
   }, [initial, path])
 
   useEffect(() => {
-    setMetaTitle(title || pageNameFromPath(path))
+    setMetaTitle(titleForPage(title, path))
     setMetaIcon(icon || '')
     const taskIdSettings = taskIdSettingsFromFrontmatter(frontmatter, title || path)
     setTaskIdsEnabled(taskIdSettings.enabled)
