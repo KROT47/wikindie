@@ -1,6 +1,7 @@
 import { createCodeBlockSpec, createExtension, type Extension } from '@blocknote/core'
 import type { HighlighterGeneric } from '@shikijs/types'
 import { LANGUAGES, resolveLanguage } from '../../lib/highlight/languages'
+import { createCopyCodeButton } from './copyCodeButton'
 
 const PLAIN = 'text'
 
@@ -83,7 +84,22 @@ export const codeBlockSpec: typeof spec = {
       const view = render.call(this, block, editor)
       const select = (view.dom as HTMLElement).querySelector('select')
       if (select) showTag(select, block.props.language)
-      return view
+
+      const copy = createCopyCodeButton(() => {
+        // `block` is the one first drawn; its text may have changed since.
+        const content = editor.getBlock(block.id)?.content
+        return Array.isArray(content) ? content.map((part) => ('text' in part ? part.text : '')).join('') : ''
+      })
+      view.dom.appendChild(copy.dom)
+      return {
+        ...view,
+        // Otherwise the editor draws the block again when the button changes its icon.
+        ignoreMutation: (mutation) => copy.dom.contains(mutation.target) || (view.ignoreMutation?.(mutation) ?? false),
+        destroy: () => {
+          copy.destroy()
+          view.destroy?.()
+        },
+      }
     },
   },
 }

@@ -117,14 +117,14 @@ A new starter workspace includes `Workspace/Code Examples.md`, with blocks in co
 
 ## Mermaid diagrams
 
-A fenced code block tagged `mermaid` stays in the Markdown file. Page preview, section preview, and kanban comment preview draw it in the browser. The editor shows the source. In the slash menu, choose **Mermaid diagram** to insert a block with that language.
+A fenced code block tagged `mermaid` stays in the Markdown file. Page preview, section preview, and kanban comment preview draw it in the browser. The editor shows the source; the button in the corner of any code block copies its code. In the slash menu, choose **Mermaid diagram** to insert a block with that language.
 
 ```mermaid
 flowchart TD
   A --> B
 ```
 
-A syntax error or a failed library load shows a short message and the source; the rest of the page stays up. Wide diagrams scroll inside the page column. There is no visual diagram editor. Saving a page goes through the editor's Markdown conversion: ordinary top-level mermaid fences are kept, while a fence nested in a quote or list can be rewritten. Diagram text is untrusted and rendered in Mermaid's strict mode. Icon packs are not loaded.
+A syntax error or a failed library load shows a short message and the source; the rest of the page stays up. The library fails to load in a tab that was open while Wikindie was updated, so that message has a **Reload page** button. Wide diagrams scroll inside the page column. There is no visual diagram editor. Saving a page goes through the editor's Markdown conversion: ordinary top-level mermaid fences are kept, while a fence nested in a quote or list can be rewritten. Diagram text is untrusted and rendered in Mermaid's strict mode. Icon packs are not loaded.
 
 ```bash
 node scripts/check-markdown.mjs
@@ -341,6 +341,7 @@ scripts            Repository maintenance and screenshot scripts
 | `npm run screenshots` | Capture marketing/launch screenshots via Playwright (requires `playwright` installed; see `scripts/screenshots.mjs`). |
 | `node scripts/check-markdown.mjs` | Check wiki links, heading anchors, icon shortcodes, and image widths. |
 | `node scripts/check-highlight.mjs` | Check code highlighting: languages, color contrast, and the DBML grammar. |
+| `node scripts/check-frontend-files.mjs` | Check how the backend serves the built frontend, including files of an earlier build. |
 | `node scripts/check-mermaid.mjs` | Render Mermaid against a running dev server. Set `WIKINDIE_URL` when the app is not on port 5173. |
 
 ## Status

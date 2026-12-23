@@ -209,6 +209,21 @@ async function placeCaretAfter(page, root, needle) {
   assert(placed, `could not place the caret after ${needle}`)
 }
 
+/** Selects the first code block and returns the plain text that a copy puts on the clipboard. */
+async function copyCode(page, editor, type) {
+  await editor.locator('pre code').first().evaluate((code) => {
+    code.closest('[contenteditable="true"]').focus()
+    window.getSelection().selectAllChildren(code)
+  })
+  await page.waitForTimeout(200)
+  // A synthetic event, so the clipboard of whoever runs this is left alone.
+  return editor.locator('pre code').first().evaluate((code, name) => {
+    const event = new ClipboardEvent(name, { clipboardData: new DataTransfer(), bubbles: true, cancelable: true })
+    code.dispatchEvent(event)
+    return event.clipboardData.getData('text/plain')
+  }, type)
+}
+
 async function preparePages() {
   const login = await api('POST', '/api/auth/login', { username: 'dev', password: 'dev' })
   if (!login.data?.token) throw new Error(`login failed ${login.status} ${JSON.stringify(login.data)}`)
@@ -264,6 +279,9 @@ async function run() {
     await context.addInitScript(() => {
       window.__alerted = false
       window.alert = () => { window.__alerted = true }
+      // Kept in the page, so the clipboard of whoever runs this is left alone.
+      window.__copied = null
+      navigator.clipboard.writeText = async (text) => { window.__copied = text }
     })
     const page = await context.newPage()
     activePage = page
@@ -376,6 +394,40 @@ async function run() {
       return true
     })
     console.log('PASS page autosave keeps top-level mermaid fences')
+
+    const fence = mermaidFences(roundtripBody)[0].trimEnd()
+    const copied = await copyCode(page, editor, 'copy')
+    assert(copied === fence, `copied code changed:\n${copied}`)
+    const cut = await copyCode(page, editor, 'cut')
+    assert(cut === fence, `cut code changed:\n${cut}`)
+    assert(!(await editor.innerText()).includes('Кириллица: привет'), 'cut left the code in the block')
+    await page.keyboard.press('ControlOrMeta+z')
+    await editor.getByText('Кириллица: привет').waitFor()
+    console.log('PASS code copied or cut from the editor is the source as it is')
+
+    const codeBlock = editor.locator('[data-content-type="codeBlock"]').first()
+    const copyButton = codeBlock.getByRole('button')
+    assert(await copyButton.getAttribute('aria-label') === 'Copy code', 'the copy button has no name')
+    const [blockBox, buttonBox, codeBox] = await Promise.all([codeBlock, copyButton, codeBlock.locator('code')].map((part) => part.boundingBox()))
+    const gap = { right: blockBox.x + blockBox.width - buttonBox.x - buttonBox.width, top: buttonBox.y - blockBox.y }
+    assert(gap.right >= 0 && gap.right < 16 && gap.top >= 0 && gap.top < 16, `the copy button is not in the top right corner: ${JSON.stringify(gap)}`)
+    assert(buttonBox.y + buttonBox.height <= codeBox.y, 'the copy button covers the code')
+    await placeCaretAfter(page, editor, 'Кириллица')
+    await copyButton.click()
+    await codeBlock.getByRole('button', { name: 'Copied' }).waitFor()
+    assert(await page.evaluate(() => window.__copied) === fence, `the button copied:\n${await page.evaluate(() => window.__copied)}`)
+    await page.keyboard.type('!')
+    await editor.getByText('Кириллица!: привет').waitFor()
+    await codeBlock.getByRole('button', { name: 'Copy code' }).waitFor()
+    await copyButton.focus()
+    await page.keyboard.press('Enter')
+    await codeBlock.getByRole('button', { name: 'Copied' }).waitFor()
+    const recopied = await page.evaluate(() => window.__copied)
+    assert(recopied === fence.replace('Кириллица', 'Кириллица!'), `the button copied old or changed code:\n${recopied}`)
+    await placeCaretAfter(page, editor, 'Кириллица!')
+    await page.keyboard.press('Backspace')
+    await editor.getByText('Кириллица: привет').waitFor()
+    console.log('PASS the copy button takes the whole block, by mouse and keyboard, and keeps the cursor')
 
     await editor.getByText(':idea:').first().click()
     await placeCaretAfter(page, editor, ':idea:')
@@ -502,6 +554,14 @@ async function run() {
     const failure = await abortPage.locator('.mermaid-diagram').first().innerText()
     assert(failure.includes('flowchart TD'), 'load failure hid the source')
     console.log('PASS a failed library load shows the message and the source')
+
+    await abortPage.unroute(mermaidLibrary)
+    await abortPage.locator('.mermaid-diagram').first().getByRole('button', { name: 'Reload page' }).click()
+    await abortPage.locator('.mermaid-diagram svg').nth(2).waitFor()
+    const invalid = abortPage.locator('.mermaid-diagram').nth(3)
+    await invalid.getByText('This diagram could not be rendered.').waitFor()
+    assert(await invalid.getByRole('button', { name: 'Reload page' }).count() === 0, 'a syntax error offered a reload')
+    console.log('PASS the reload button brings the diagrams back')
     await abortContext.close()
   } catch (error) {
     if (activePage) await activePage.screenshot({ path: resolve(outDir, 'failure.png'), fullPage: true }).catch(() => {})

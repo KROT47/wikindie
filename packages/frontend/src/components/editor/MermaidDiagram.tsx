@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Maximize2, Minimize2, Minus, Plus } from 'lucide-react'
+import { Button } from '../ui/Button'
 import { isMermaidLoadError, renderMermaid } from './mermaidRuntime'
 
 const minScale = 0.25
@@ -88,7 +89,7 @@ export function MermaidDiagram({ source }: { source: string }) {
   const scaleRef = useRef(1)
   const dragRef = useRef<DragSession | null>(null)
   const [svg, setSvg] = useState<string | null>(null)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<'load' | 'render' | null>(null)
   const [expanded, setExpanded] = useState(false)
   const [scale, setScale] = useState(1)
   const [pan, setPan] = useState({ x: 0, y: 0 })
@@ -130,7 +131,7 @@ export function MermaidDiagram({ source }: { source: string }) {
       },
       (reason: unknown) => {
         if (cancelled) return
-        setError(isMermaidLoadError(reason) ? 'The diagram library failed to load.' : 'This diagram could not be rendered.')
+        setError(isMermaidLoadError(reason) ? 'load' : 'render')
       },
     )
 
@@ -383,7 +384,14 @@ export function MermaidDiagram({ source }: { source: string }) {
         <div ref={stageRef} className="mermaid-diagram-stage" />
         {error ? (
           <div className="mermaid-diagram-error" role="note">
-            <p>{error}</p>
+            {error === 'load' ? (
+              <>
+                <p>The diagram library failed to load. Wikindie may have been updated after this page was opened.</p>
+                <Button type="button" className="mt-3" onClick={() => window.location.reload()}>Reload page</Button>
+              </>
+            ) : (
+              <p>This diagram could not be rendered.</p>
+            )}
             <pre><code>{source}</code></pre>
           </div>
         ) : expanded && svg ? (

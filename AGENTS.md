@@ -7,7 +7,7 @@ Single source of truth for all coding agents working in this repository (Claude 
 - npm workspaces with the root `package-lock.json`; do not switch to pnpm/yarn. Node.js 22+. Install with `npm install` from the repo root.
 - `npm run dev` (root) runs backend + frontend concurrently. Frontend at `http://localhost:5173`, backend at `http://localhost:3000` with Vite proxying `/api`, `/mcp`, and `/ws`.
 - Per-workspace: `npm run dev -w packages/backend`, `npm run dev -w packages/frontend`, `npm run typecheck -w packages/<pkg>`.
-- Verification is `npm run typecheck` + `npm run build`. There is **no test runner, lint, or formatter** configured; `node scripts/check-markdown.mjs` checks Markdown conversion `node scripts/check-dbml.mjs` checks the DBML backend and diagram logic, and `node scripts/check-highlight.mjs` checks code highlighting.
+- Verification is `npm run typecheck` + `npm run build`. There is **no test runner, lint, or formatter** configured; `node scripts/check-markdown.mjs` checks Markdown conversion `node scripts/check-dbml.mjs` checks the DBML backend and diagram logic, `node scripts/check-highlight.mjs` checks code highlighting, and `node scripts/check-frontend-files.mjs` checks how the backend serves the built frontend.
 - `npm run build` builds backend, builds frontend, then `scripts/copy-frontend.mjs` copies `packages/frontend/dist` to `packages/backend/public`. `npm run start` requires that build output to exist.
 - MCP stdio bridge entrypoint after build: `packages/backend/dist/mcp-stdio.js`. It requires `WIKINDIE_URL` and `WIKINDIE_API_KEY`.
 
@@ -56,7 +56,7 @@ When finishing a roadmap task (a `WK-*` card on the `Wikindie/Roadmap` board), d
 - Entry: `packages/backend/src/index.ts` wires CORS, JSON parsing, `authRouter` (public), `filesRouter` (under `requireAuth`), static frontend serving from `../public`, and a WebSocket upgrade handler at `/ws` that verifies a JWT from the `?token=` query param.
 - MCP: `packages/backend/src/routes/mcp.ts` exposes authenticated Streamable HTTP at `/mcp`; `packages/backend/src/mcp/server.ts` defines tools/resources/prompts; `packages/backend/src/mcp-stdio.ts` bridges stdio clients to `/mcp` using `WIKINDIE_URL` and `WIKINDIE_API_KEY`. The MCP server reads `SPACE_DIR/_AGENT.md` as workspace-level agent instructions when present.
 - Routes use **Express 5 wildcard syntax** like `/page/*path`, so `req.params.path` may be an array; normalize with `joinedPath = (v) => Array.isArray(v) ? v.join('/') : String(v ?? '')` (see `routes/files.ts`).
-- The catch-all is `app.get('*splat', ...)`, also Express 5 syntax.
+- The built frontend is served by `lib/frontend.ts`: a missing file under `/assets` is a 404, never the app page, because tabs opened before an update still ask for the old hashed names. The catch-all is `router.get('*splat', ...)`, also Express 5 syntax.
 - `chokidar` watches `SPACE_DIR` and broadcasts `tree:changed` and `file:changed` (with relative `.md` path) over the WS to all connected clients (`lib/watcher.ts`).
 - Backend TS uses `module: NodeNext`. **Relative imports must use `.js` extensions** (e.g., `import { foo } from './lib/files.js'`) even though the source is `.ts`.
 

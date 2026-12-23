@@ -68,6 +68,6 @@ export function renderMermaid(source: string, dark: boolean, container: HTMLElem
 
 export function isMermaidLoadError(error: unknown) {
   if (!(error instanceof Error)) return false
-  if (error.name === 'TypeError') return true
-  return /dynamically imported module|failed to fetch|importing a module/i.test(error.message)
+  // Not every TypeError: Mermaid throws those too, and a reload does not help there.
+  return /dynamically imported module|failed to fetch|importing a module|JavaScript MIME type/i.test(error.message)
 }

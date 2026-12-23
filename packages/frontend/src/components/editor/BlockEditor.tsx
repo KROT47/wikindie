@@ -19,6 +19,7 @@ import { resolveAttachmentObjectUrl } from '../../lib/attachmentCache'
 import { findTreeNode, previewNavigationHref } from '../../lib/paths'
 import { useFilesStore } from '../../lib/store'
 import { blocksToMarkdown } from './blocksToMarkdown'
+import { copyCodeAsText } from './copyCode'
 import { applyImageWidths, collectImageWidths, restoreImageWidths } from './imageWidths'
 import { pagePickerItems } from './pagePicker'
 import { schema } from './schema'
@@ -164,6 +165,11 @@ export function BlockEditor({ pageId, pagePath = '', pageIndex, value, onChange,
       root.removeEventListener('auxclick', handler, true)
     }
   }, [navigate, editable])
+
+  useEffect(() => {
+    const root = wrapperRef.current
+    if (root) return copyCodeAsText(root, () => editor.prosemirrorState)
+  }, [editor])
 
   return (
     <div ref={wrapperRef} className={className}>

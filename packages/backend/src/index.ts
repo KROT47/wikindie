@@ -8,6 +8,7 @@ import { initApiKeyStore } from './lib/apikeys.js'
 import { isAllowedCorsOrigin, isAllowedHostHeader, publicConfig, requireAllowedHost } from './lib/config.js'
 import { errorHandler } from './lib/errors.js'
 import { ensureSpace } from './lib/files.js'
+import { serveFrontend } from './lib/frontend.js'
 import { initUserStore } from './lib/users.js'
 import { startWatcher } from './lib/watcher.js'
 import { authenticateToken, requireAuth, requireAuthOrPublicRead } from './middleware/auth.js'
@@ -56,8 +57,7 @@ app.use('/api/attachments', requireAuthOrPublicRead, attachmentsRouter)
 app.use('/api', requireAuthOrPublicRead, filesRouter)
 app.use('/api', requireAuthOrPublicRead, dbmlRouter)
 app.use('/mcp', requireAuth, mcpRouter)
-app.use(express.static(publicDir))
-app.get('*splat', (_req, res) => res.sendFile(path.join(publicDir, 'index.html')))
+app.use(serveFrontend(publicDir))
 app.use(errorHandler)
 
 server.on('upgrade', (req, socket, head) => {
