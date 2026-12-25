@@ -15,6 +15,7 @@ import { ModeToggle } from '../ui/ModeToggle'
 import { PageIcon } from '../ui/PageIcon'
 import { CopyAnchorButton } from './CopyAnchorButton'
 import { MarkdownPreview } from './MarkdownPreview'
+import { TableOfContents, useTableOfContents } from './TableOfContents'
 
 function slugify(value: string) {
   return value
@@ -215,6 +216,7 @@ export function Editor({
       root.removeEventListener('touchstart', release)
     }
   }, [anchorLoad, editing, editingSection, location.hash, location.key, navigationType, page.content, page.path, savedContent, sectionsSynced])
+  const toc = useTableOfContents(scrollRef, contentRef, !(mayWrite && editing))
   const statusLabel = mayWrite ? (status === 'dirty' ? 'Unsaved changes' : status === 'saving' ? 'Saving...' : 'Saved') : 'Read only'
 
   useEffect(() => {
@@ -428,7 +430,9 @@ export function Editor({
       </header>
 
       <div ref={scrollRef} className="workspace-scroll min-h-0 flex-1 overflow-y-auto bg-content">
-        <div ref={contentRef} className="mx-auto w-full max-w-5xl p-5 md:p-10">
+        {/* The side columns are equal while there is room, so the text stays in the middle. */}
+        <div className={toc.visible ? 'grid grid-cols-[minmax(0,1fr)_minmax(0,64rem)_minmax(16rem,1fr)]' : ''}>
+        <div ref={contentRef} className={`mx-auto w-full max-w-5xl p-5 md:p-10 ${toc.visible ? 'col-start-2 row-start-1 min-w-0' : ''}`}>
           {externalChange && <div className="mb-6 rounded-md border border-warning/40 bg-warning/10 px-4 py-3 text-sm text-warning">This page changed on disk while you had local edits.</div>}
 
           {mayWrite && metaEditing && (
@@ -564,7 +568,7 @@ export function Editor({
             const sectionAnchor = anchorPlan.sections[index]
 
             return (
-              <article id={sectionAnchor?.anchorId} key={section.path} className="rounded-md border border-border bg-card p-5 shadow-sm shadow-shadow">
+              <article id={sectionAnchor?.anchorId} data-toc-section={draft.title} key={section.path} className="rounded-md border border-border bg-card p-5 shadow-sm shadow-shadow">
                 <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
                   {mayWrite && sectionEditing ? (
                     <input
@@ -622,6 +626,8 @@ export function Editor({
           )}
         </div>
           </div>
+      </div>
+        {toc.visible && <TableOfContents items={toc.items} height={toc.height} scrollRef={scrollRef} />}
       </div>
       </div>
 
