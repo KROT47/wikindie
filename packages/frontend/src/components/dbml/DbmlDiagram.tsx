@@ -174,6 +174,17 @@ export default function DbmlDiagram({ model, layout, view, history, onHistory, o
   const hints = useHints(model, view, () => flow.current?.getZoom() ?? 1)
 
   const [hoveredLine, setHoveredLine] = useState<string>()
+  // Lit lines are drawn last, so hovering one can move it in the DOM, and then the
+  // browser may never report that the pointer left it. Where it went is still
+  // reported, on the document: it can be outside the canvas.
+  useLayoutEffect(() => {
+    if (hoveredLine === undefined) return
+    const drop = (event: PointerEvent) => {
+      if (!(event.target as Element).closest('.react-flow__edge')) setHoveredLine(undefined)
+    }
+    document.addEventListener('pointerover', drop)
+    return () => document.removeEventListener('pointerover', drop)
+  }, [hoveredLine])
 
   useEffect(() => {
     select({ nodes: [] })
