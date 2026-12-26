@@ -92,6 +92,34 @@ function motion(): ScrollBehavior {
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'
 }
 
+const JUMP_MS = 180
+const interrupts = ['wheel', 'touchstart', 'pointerdown', 'keydown'] as const
+
+// The browser's smooth scroll takes too long over a long page. This one takes the
+// same short time over any distance, and gives way to the reader at once.
+function jumpTo(root: HTMLElement, target: HTMLElement) {
+  const from = root.scrollTop
+  const start = performance.now()
+  const duration = motion() === 'auto' ? 0 : JUMP_MS
+  let frame = 0
+  const stop = () => {
+    window.cancelAnimationFrame(frame)
+    for (const type of interrupts) root.removeEventListener(type, stop)
+  }
+  const step = (now: number) => {
+    const progress = duration ? Math.min(1, Math.max(0, (now - start) / duration)) : 1
+    // Read every frame: images can load and move the heading on the way.
+    const to = root.scrollTop + target.getBoundingClientRect().top - root.getBoundingClientRect().top - 8
+    const eased = 1 - (1 - progress) ** 3
+    root.scrollTop = from + (to - from) * eased
+    if (progress < 1) frame = window.requestAnimationFrame(step)
+    else stop()
+  }
+  for (const type of interrupts) root.addEventListener(type, stop, { passive: true })
+  frame = window.requestAnimationFrame(step)
+  return stop
+}
+
 export function TableOfContents({ items, height, scrollRef }: {
   items: TocItem[]
   height: number
@@ -101,6 +129,8 @@ export function TableOfContents({ items, height, scrollRef }: {
   const [thumb, setThumb] = useState({ top: 0, height: 0 })
   const navRef = useRef<HTMLElement>(null)
   const listRef = useRef<HTMLUListElement>(null)
+  const stopJump = useRef<() => void>(() => {})
+  useEffect(() => () => stopJump.current(), [])
   const minDepth = Math.min(...items.map((item) => item.depth))
 
   useEffect(() => {
@@ -153,15 +183,15 @@ export function TableOfContents({ items, height, scrollRef }: {
     const root = scrollRef.current
     const target = document.getElementById(id)
     if (!root || !target) return
-    const top = root.scrollTop + target.getBoundingClientRect().top - root.getBoundingClientRect().top
-    root.scrollTo({ top: top - 8, behavior: motion() })
+    stopJump.current()
+    stopJump.current = jumpTo(root, target)
   }
 
   return (
     <nav
       ref={navRef}
       aria-label="Table of contents"
-      className="action-menu-scroll sticky top-0 col-start-3 row-start-1 w-full max-w-72 self-start overflow-y-auto py-10 pr-5"
+      className="action-menu-scroll sticky top-0 col-start-2 row-start-1 self-start overflow-y-auto py-10 pr-5"
       style={{ maxHeight: height }}
     >
       <p className="mb-3 text-sm font-semibold text-text">On this page</p>

@@ -430,9 +430,9 @@ export function Editor({
       </header>
 
       <div ref={scrollRef} className="workspace-scroll min-h-0 flex-1 overflow-y-auto bg-content">
-        {/* The side columns are equal while there is room, so the text stays in the middle. */}
-        <div className={toc.visible ? 'grid grid-cols-[minmax(0,1fr)_minmax(0,64rem)_minmax(16rem,1fr)]' : ''}>
-        <div ref={contentRef} className={`mx-auto w-full max-w-5xl p-5 md:p-10 ${toc.visible ? 'col-start-2 row-start-1 min-w-0' : ''}`}>
+        {/* The contents keep to the right edge; the text is centered in the rest. */}
+        <div className={toc.visible ? 'grid grid-cols-[minmax(0,1fr)_16rem]' : ''}>
+        <div ref={contentRef} className={`mx-auto w-full max-w-5xl p-5 md:p-10 ${toc.visible ? 'col-start-1 row-start-1 min-w-0' : ''}`}>
           {externalChange && <div className="mb-6 rounded-md border border-warning/40 bg-warning/10 px-4 py-3 text-sm text-warning">This page changed on disk while you had local edits.</div>}
 
           {mayWrite && metaEditing && (
