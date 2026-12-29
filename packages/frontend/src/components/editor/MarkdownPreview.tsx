@@ -11,6 +11,7 @@ import { useFilesStore } from '../../lib/store'
 import { parseImageWidth } from './imageWidths'
 import { CodeBlock } from './CodeBlock'
 import { MermaidDiagram } from './MermaidDiagram'
+import { MarkdownTable } from './MarkdownTable'
 import { CopyAnchorButton } from './CopyAnchorButton'
 import { remarkBreakTags } from '../../lib/lineBreaks'
 import { preparePreviewMarkdown } from './wikiReferences'
@@ -192,11 +193,7 @@ export function MarkdownPreview({
       if (code.tag === 'mermaid') return <MermaidDiagram source={code.source} />
       return <CodeBlock source={code.source} tag={code.tag} />
     },
-    table: ({ children, ...props }: ComponentPropsWithoutRef<'table'>) => (
-      <div className="markdown-table-scroll">
-        <table {...props}>{children}</table>
-      </div>
-    ),
+    table: ({ node: _node, ...props }: ComponentPropsWithoutRef<'table'> & { node?: unknown }) => <MarkdownTable {...props} />,
   }), [file, index, pagePath])
 
   return (
