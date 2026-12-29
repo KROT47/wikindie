@@ -1,6 +1,6 @@
 {
   "name": "@wikindie/backend",
-  "version": "0.7.41",
+  "version": "0.7.42",
   "type": "module",
   "main": "dist/index.js",
   "bin": {
