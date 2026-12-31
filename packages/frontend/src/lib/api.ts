@@ -18,6 +18,8 @@ export interface TreeNode {
   title: string
   path: string
   index?: boolean
+  /** A folder without `_Index.md`. */
+  virtual?: boolean
   type: 'page' | 'board' | 'dbml'
   /** A `.dbml` file marked `@generated`: it cannot be edited, moved or deleted. */
   generated?: boolean
@@ -57,6 +59,8 @@ export interface PageBundle extends MarkdownFile {
   id: string
   path: string
   index?: boolean
+  /** A folder without `_Index.md`: it has no id and no file until it is saved. */
+  virtual?: boolean
   type: 'page' | 'board'
   diskSizeBytes: number
   sections: PageSection[]

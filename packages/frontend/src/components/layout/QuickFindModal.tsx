@@ -153,7 +153,7 @@ export function QuickFindModal({ open, onClose }: { open: boolean; onClose: () =
                 className={`flex w-full items-center gap-2 rounded px-2 py-2 text-left text-sm ${selected ? 'bg-accent/10 text-text' : 'text-text-muted'}`}
                 onClick={() => openPage(node)}
               >
-                <PageIcon icon={node.icon} fallback={nodeIcon(node.type)} />
+                <PageIcon icon={node.icon} fallback={nodeIcon(node)} />
                 <span className="min-w-0 truncate font-medium text-text">{node.title}</span>
                 <span className="hidden min-w-0 truncate text-xs text-text-muted sm:inline">{node.path}</span>
               </button>

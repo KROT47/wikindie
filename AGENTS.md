@@ -32,6 +32,7 @@ When finishing a roadmap task (a `WK-*` card on the `Wikindie/Roadmap` board), d
 
 - All workspace data is Markdown under `SPACE_DIR`. There is no database.
 - A page is either a **leaf** `Page.md` or an **index** `Page/_Index.md` (the latter when it has children). Creating a child page may convert a leaf into an `_Index.md` container; see `ensurePageContainer` in `packages/backend/src/lib/files.ts`.
+- A folder of pages without `_Index.md` is a virtual page (`isVirtualFolder` in `lib/files.ts`): it stays in the tree with a folder icon, its title is `folderTitle` of its name, its content is that heading, and it has no id and no file. Saving or editing it writes `_Index.md`; adding a child, moving or deleting it does not. A folder beside a leaf of the same name holds that leaf's children. `node scripts/check-tree.mjs` checks this.
 - Pages have stable frontmatter IDs (`id: pg_...`) generated on creation and lazily for existing pages. Prefer IDs for agent/MCP references; paths remain the human-readable handles.
 - All path handling must go through `safePath`, `normalizePagePath`, `normalizeFilePath`, `pageToLeafPath`, `pageToIndexPath`, `resolvePageStoragePath` in `packages/backend/src/lib/files.ts`. `safePath` enforces traversal protection; never bypass it.
 - **Frontmatter is the schema.** It carries `title`, `icon`, `sections` (array of `{title, path}`), and `kanban: true` for boards. Sections are separate Markdown files (typically under `_sections/` inside the page folder) referenced from frontmatter; `readPage` loads and inlines them.

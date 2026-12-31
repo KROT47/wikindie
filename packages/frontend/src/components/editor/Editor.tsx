@@ -238,6 +238,18 @@ export function Editor({
   // Images next to the page move to its attachments. Do that before the editor
   // opens, or its autosave would bring the old links back.
   const startEditing = async (open: () => void) => {
+    // A folder gets its index file when it is edited: uploads need the page id.
+    if (page.virtual) {
+      localWriteEventsToIgnore.current += 1
+      try {
+        const updated = await api.writePage(page.path, content, frontmatter)
+        openAfterLoad.current = open
+        onPageChange(updated)
+      } catch {
+        localWriteEventsToIgnore.current -= 1
+      }
+      return
+    }
     if (!editing && !editingSection && status === 'saved') {
       try {
         const { written, page: updated } = await api.movePageImages(page.path)
@@ -504,7 +516,7 @@ export function Editor({
                       className="group rounded-md border border-border bg-card p-4 transition hover:border-accent hover:bg-accent/10"
                     >
                       <div className="mb-1 flex min-w-0 items-center gap-2">
-                        <PageIcon icon={child.icon} fallback={nodeIcon(child.type)} />
+                        <PageIcon icon={child.icon} fallback={nodeIcon(child)} />
                         <span className="min-w-0 truncate font-medium text-text group-hover:text-text">{child.title}</span>
                       </div>
                       <p className="truncate text-xs text-text-muted">{child.path}</p>

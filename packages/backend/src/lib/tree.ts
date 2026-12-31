@@ -1,6 +1,8 @@
+import type { Dirent } from 'node:fs'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { hasGeneratedMarker } from './dbmlFiles.js'
+import { folderTitle } from './pageTitle.js'
 import { SPACE_DIR, isHiddenPage, pageIdFromFrontmatter, readPageMarkdownByPath, safePath } from './files.js'
 
 export interface TreeNode {
@@ -9,6 +11,8 @@ export interface TreeNode {
   title: string
   path: string
   index?: boolean
+  /** A folder without `_Index.md`. */
+  virtual?: boolean
   type: 'page' | 'board' | 'dbml'
   generated?: boolean
   icon?: string
@@ -47,6 +51,14 @@ export function withoutDbml(nodes: TreeNode[]): TreeNode[] {
   return nodes.filter((node) => node.type !== 'dbml').map((node) => (node.children ? { ...node, children: withoutDbml(node.children) } : node))
 }
 
+/** The pages of a folder named as a leaf page and lacking an index of its own. */
+async function leafChildren(pagePath: string, siblings: Dirent[]) {
+  const name = displayNameFromPath(pagePath)
+  if (!siblings.some((entry) => entry.isDirectory() && entry.name === name && name !== '_sections')) return []
+  if (await fs.stat(safePath(`${pagePath}/_Index.md`)).then(() => true, () => false)) return []
+  return buildTree(pagePath)
+}
+
 export async function buildTree(relativePath = ''): Promise<TreeNode[]> {
   const dir = safePath(relativePath)
   const entries = await fs.readdir(dir, { withFileTypes: true })
@@ -77,8 +89,10 @@ export async function buildTree(relativePath = ''): Promise<TreeNode[]> {
           children,
         })
       } catch {
-        const flattened = await buildTree(rel)
-        nodes.push(...flattened)
+        const children = await buildTree(rel)
+        // Beside a page of the same name the folder holds that page's children.
+        const leaf = entries.some((other) => other.isFile() && other.name === `${entry.name}.md`)
+        if (!leaf && children.length) nodes.push({ name: entry.name, title: folderTitle(entry.name), path: rel, index: true, virtual: true, type: 'page', children })
       }
       continue
     }
@@ -104,7 +118,7 @@ export async function buildTree(relativePath = ''): Promise<TreeNode[]> {
       type: frontmatter.kanban === true ? 'board' : 'page',
       icon: typeof frontmatter.icon === 'string' ? frontmatter.icon : undefined,
       ...(order !== undefined ? { order } : {}),
-      children: [],
+      children: await leafChildren(pagePath, entries),
     })
   }
 

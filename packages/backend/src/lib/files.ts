@@ -3,6 +3,7 @@ import type { Dirent } from 'node:fs'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import matter from 'gray-matter'
+import { folderTitle } from './pageTitle.js'
 import { AppError, notFound } from './errors.js'
 import { defaultCodeExamples } from './defaultCodeExamples.js'
 import { defaultAgentInstructions, defaultSpaceFiles, type DefaultSpaceFile } from './defaultSpace.js'
@@ -38,6 +39,8 @@ export interface PageSection {
 }
 
 export interface PageBundle extends MarkdownFile {
+  /** A folder without `_Index.md`: it has no id and no file until it is saved. */
+  virtual?: boolean
   id: string
   path: string
   index: boolean
@@ -190,6 +193,27 @@ async function exists(relativePath: string) {
   }
 }
 
+/**
+ * A folder of pages without `_Index.md` and without a leaf page of its name. It
+ * is shown as a page holding only a heading, and nothing is written for it.
+ */
+export async function isVirtualFolder(pagePath: string) {
+  const normalized = normalizePagePath(pagePath)
+  if (!normalized || normalized.split('/').some((part) => part.startsWith('.') || part === '_sections')) return false
+  if ((await exists(pageToIndexPath(normalized))) || (await exists(pageToLeafPath(normalized)))) return false
+  return holdsPages(normalized)
+}
+
+async function holdsPages(dirPath: string): Promise<boolean> {
+  const entries = await fs.readdir(safePath(dirPath), { withFileTypes: true }).catch(() => [])
+  for (const entry of entries) {
+    if (entry.name.startsWith('.') || entry.name === '_sections') continue
+    if (entry.isFile() && /\.(md|dbml)$/.test(entry.name)) return true
+    if (entry.isDirectory() && (await holdsPages(joinStoragePath(dirPath, entry.name)))) return true
+  }
+  return false
+}
+
 async function readMarkdownByPath(relativePath: string): Promise<MarkdownFile> {
   const raw = await fs.readFile(safePath(relativePath), 'utf8')
   const parsed = matter(raw)
@@ -223,6 +247,7 @@ export async function resolvePageStoragePath(pagePath: string, forWrite = false)
   const leafPath = pageToLeafPath(normalized)
   if (await exists(indexPath)) return { pagePath: normalized, relativePath: indexPath, index: true }
   if (await exists(leafPath)) return { pagePath: normalized, relativePath: leafPath, index: false }
+  if (await isVirtualFolder(normalized)) return { pagePath: normalized, relativePath: indexPath, index: true, virtual: true }
   if (forWrite) return { pagePath: normalized, relativePath: leafPath, index: false }
   throw notFound('Page not found')
 }
@@ -233,7 +258,7 @@ async function ensurePageContainer(pagePath: string) {
   if (!normalized) return
 
   const indexPath = pageToIndexPath(normalized)
-  if (await exists(indexPath)) return
+  if ((await exists(indexPath)) || (await isVirtualFolder(normalized))) return
 
   const leafPath = pageToLeafPath(normalized)
   if (await exists(leafPath)) {
@@ -258,7 +283,7 @@ export async function ensureMoveTargetParent(parentPath: string) {
   const normalized = normalizePagePath(parentPath)
   if (!normalized) return
   const indexPath = pageToIndexPath(normalized)
-  if (await exists(indexPath)) return
+  if ((await exists(indexPath)) || (await isVirtualFolder(normalized))) return
   const leafPath = pageToLeafPath(normalized)
   if (await exists(leafPath)) {
     await ensurePageContainer(normalized)
@@ -348,8 +373,14 @@ export async function writeMarkdown(
   return readMarkdown(relPath)
 }
 
+function virtualPage(pagePath: string): PageBundle {
+  const title = folderTitle(pageTitleFromPath(pagePath))
+  return { id: '', path: pagePath, index: true, virtual: true, type: 'page', content: `# ${title}\n`, frontmatter: { title }, diskSizeBytes: 0, sections: [] }
+}
+
 export async function readPage(pagePath: string): Promise<PageBundle> {
   const resolved = await resolvePageStoragePath(pagePath)
+  if (resolved.virtual) return virtualPage(resolved.pagePath)
   const page = await readPageMarkdownByPath(resolved.relativePath)
   const sections = parseSections(page.frontmatter)
   const pageDiskSizeBytes = await markdownFileSize(resolved.relativePath)
@@ -506,7 +537,10 @@ async function collectBoardsRecursive(
     if (entry.isDirectory()) {
       const childPath = joinStoragePath(dirPath, entry.name)
       const indexPath = joinStoragePath(childPath, '_Index.md')
-      if (!(await exists(indexPath))) continue
+      if (!(await exists(indexPath))) {
+        await collectBoardsRecursive(childPath, boards, tasks, depth + 1, maxDepth)
+        continue
+      }
       const indexFile = await readPageMarkdownByPath(indexPath)
       if (isHiddenPage(indexPath, indexFile.frontmatter)) continue
       const details = summarizeBoardWithTasks(childPath, indexFile)
@@ -709,9 +743,20 @@ export async function movePage(fromPagePath: string, toPagePath: string) {
     return
   }
   if (await exists(fromLeaf)) {
+    // A folder of the same name without an index holds this page's children.
+    const hasFolder = (await exists(from)) && !(await exists(to))
     await adoptBeforeMove(from)
     await moveItem(fromLeaf, pageToLeafPath(to))
     await followMove(fromLeaf, pageToLeafPath(to))
+    if (hasFolder) {
+      await moveItem(from, to)
+      await followMove(from, to)
+    }
+    return
+  }
+  if (await isVirtualFolder(from)) {
+    await moveItem(from, to)
+    await followMove(from, to)
     return
   }
   throw notFound('Page not found')
@@ -752,7 +797,7 @@ export async function deletePage(pagePath: string) {
   // Gather owning page ids (including descendants of an index page) before
   // deleting, so their attachments don't linger on disk as orphans.
   const pageIds = new Set<string>()
-  if (await exists(indexPath)) {
+  if ((await exists(indexPath)) || (await isVirtualFolder(normalized))) {
     await collectPageIdsUnder(normalized, pageIds)
     await deleteItem(normalized)
     await deleteAttachmentsForPageIds(pageIds)

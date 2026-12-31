@@ -41,3 +41,14 @@ export function pageTitle(title: string | undefined | null, name: string) {
   if (rest === undefined && /^[-_. \d]+$/.test(name)) return name
   return (rest ?? name).replace(/[_\s]+/g, ' ').trim() || name
 }
+
+/** The title of a folder that has no index file: `my-api_docs` is `My Api Docs`. */
+export function folderTitle(name: string) {
+  // A name that is only a date stays as written.
+  if (/^[-_. \d]+$/.test(name)) return name
+  return pageTitle(undefined, name)
+    .split(/[-_\s]+/)
+    .filter(Boolean)
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(' ') || name
+}

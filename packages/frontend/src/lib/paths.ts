@@ -6,13 +6,13 @@ export function isDbmlPath(path: string) {
 }
 
 /** The default icon of a tree node without its own. */
-export function nodeIcon(type: TreeNode['type']) {
-  return type === 'page' ? 'page' : type
+export function nodeIcon({ type, virtual }: Pick<TreeNode, 'type' | 'virtual'>) {
+  return virtual ? 'folder' : type
 }
 
 /** The file of a tree node, from the root of the repository that holds the workspace. */
-export function repoFilePath(node: Pick<TreeNode, 'path' | 'index' | 'type'>, repoPath = '') {
-  const file = node.type === 'dbml' ? node.path : node.index ? `${node.path}/_Index.md` : `${node.path}.md`
+export function repoFilePath(node: Pick<TreeNode, 'path' | 'index' | 'type' | 'virtual'>, repoPath = '') {
+  const file = node.type === 'dbml' || node.virtual ? node.path : node.index ? `${node.path}/_Index.md` : `${node.path}.md`
   return repoPath ? `${repoPath}/${file}` : file
 }
 

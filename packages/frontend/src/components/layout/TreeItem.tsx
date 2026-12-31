@@ -365,7 +365,7 @@ export function TreeItem({
               }}
             >
               <div className="flex min-w-0 items-center gap-1.5 rounded-md bg-surface-hover px-1 py-1 text-sm text-text">
-                <PageIcon icon={node.icon} fallback={nodeIcon(node.type)} className="size-5 text-base" />
+                <PageIcon icon={node.icon} fallback={nodeIcon(node)} className="size-5 text-base" />
                 <input
                   autoFocus
                   className="w-full rounded border border-accent bg-input px-2 py-1 text-sm text-text outline-none"
@@ -383,7 +383,7 @@ export function TreeItem({
               to={pageUrl(node.path)}
               title={node.title}
             >
-              <PageIcon icon={node.icon} fallback={nodeIcon(node.type)} className="size-5 text-base" />
+              <PageIcon icon={node.icon} fallback={nodeIcon(node)} className="size-5 text-base" />
             </NavLink>
           </>
         ) : (
@@ -414,7 +414,7 @@ export function TreeItem({
               setOpen(next)
             }}
           >
-            <PageIcon icon={node.icon} fallback={nodeIcon(node.type)} className="size-5 text-base" />
+            <PageIcon icon={node.icon} fallback={nodeIcon(node)} className="size-5 text-base" />
             <span className={`min-w-0 truncate ${hasChildren ? 'select-none' : ''} ${collapsed ? 'lg:hidden' : ''}`}>{node.title}</span>
           </NavLink>
         )}
