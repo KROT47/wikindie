@@ -14,7 +14,11 @@ process.env.SPACE_DIR = space
 register()
 
 const { buildTree } = await import('../packages/backend/src/lib/tree.ts')
-const { createChildPage, deletePage, movePage, readPage, readTaskOverview, writePage } = await import('../packages/backend/src/lib/files.ts')
+const { createChildPage, createPage, deletePage, movePage, readPage, readTaskOverview, updatePageMeta, upsertSection, writePage } = await import('../packages/backend/src/lib/files.ts')
+
+const { deleteDbml, saveDbmlLayout } = await import('../packages/backend/src/lib/dbmlFiles.ts')
+const { adoptAllImages } = await import('../packages/backend/src/lib/images.ts')
+const { resaveAll } = await import('../packages/backend/src/lib/resave.ts')
 
 after(() => fs.rm(space, { recursive: true, force: true }))
 
@@ -51,33 +55,58 @@ test('a virtual page is only a heading and writes nothing', async () => {
   await assert.rejects(readPage('docs/images'), /not found/i)
 })
 
-test('saving a virtual page writes its index file', async () => {
-  const page = await writePage('docs/my-api', '# API\n', { title: 'API' })
-  assert.equal(page.virtual, undefined)
-  assert.equal(await exists('docs/my-api/_Index.md'), true)
-  assert.equal(await exists('docs/my-api.md'), false)
-})
+const forbidden = { status: 403 }
 
-test('a child page goes into a virtual folder without an index file', async () => {
-  await createChildPage('docs/my-api', 'new')
-  assert.equal(await exists('docs/my-api/new.md'), true)
+test('a virtual folder and its files can only be viewed', async () => {
+  await put('docs/my-api/deep_dir/plain.md', '# Plain\n')
+  await put('docs/my-api/schema.dbml', 'Table a {\n  id int\n}\n')
+  const before = await fs.readFile(path.join(space, 'docs/my-api/deep_dir/plain.md'), 'utf8')
+
+  const [docs] = await buildTree()
+  assert.equal(docs.readOnly, undefined)
+  assert.equal(docs.children[0].readOnly, true)
+  assert.ok(docs.children[0].children.every((node) => node.readOnly))
+  const page = await readPage('docs/my-api/deep_dir/plain')
+  assert.equal(page.readOnly, true)
+  assert.equal(page.id, '')
+
+  for (const target of ['docs/my-api', 'docs/my-api/deep_dir/plain']) {
+    await assert.rejects(writePage(target, 'x'), forbidden)
+    await assert.rejects(updatePageMeta(target, { order: 1 }), forbidden)
+    await assert.rejects(upsertSection(target, '_sections/a.md', 'A', 'x'), forbidden)
+    await assert.rejects(createChildPage(target, 'new'), forbidden)
+    await assert.rejects(movePage(target, 'docs/elsewhere'), forbidden)
+    await assert.rejects(deletePage(target), forbidden)
+  }
+  await assert.rejects(createPage('docs/my-api/new'), forbidden)
+  await assert.rejects(movePage('docs', 'docs/my-api/docs'), /own child/)
+  await put('loose.md', `---\nid: ${id(5)}\n---\n# Loose\n`)
+  await assert.rejects(movePage('loose', 'docs/my-api/loose'), forbidden)
+  await assert.rejects(deletePage('docs'), forbidden)
+  await assert.rejects(saveDbmlLayout('docs/my-api/schema.dbml', {}), (error) => error.status === 403 || error.status === 400)
+  await assert.rejects(deleteDbml('docs/my-api/schema.dbml'), forbidden)
+
+  await adoptAllImages()
+  await resaveAll()
+  assert.equal(await fs.readFile(path.join(space, 'docs/my-api/deep_dir/plain.md'), 'utf8'), before)
   assert.equal(await exists('docs/my-api/_Index.md'), false)
 })
 
-test('a virtual folder can be moved and deleted', async () => {
-  await movePage('docs/my-api/deep_dir', 'docs/deep_dir')
-  assert.equal(await exists('docs/deep_dir/readme.md'), true)
-  await deletePage('docs/deep_dir')
-  assert.equal(await exists('docs/deep_dir'), false)
+test('a folder with its own index inside a virtual one can be changed', async () => {
+  await put('docs/my-api/own/_Index.md', `---\nid: ${id(6)}\n---\n# Own\n`)
+  await writePage('docs/my-api/own', '# Changed\n')
+  await createChildPage('docs/my-api/own', 'new')
+  assert.equal((await readPage('docs/my-api/own/new')).readOnly, undefined)
 })
 
 test('a page and a folder of the same name are one node', async () => {
-  await put('docs/my-api.md', `---\nid: ${id(3)}\n---\n# Api\n`)
+  await put('docs/api.md', `---\nid: ${id(3)}\n---\n# Api\n`)
+  await put('docs/api/child.md', `---\nid: ${id(7)}\n---\n# Child\n`)
   const [docs] = await buildTree()
-  assert.deepEqual(docs.children.map((node) => [node.path, node.children.length]), [['docs/my-api', 1]])
-  await movePage('docs/my-api', 'docs/api')
-  assert.equal(await exists('docs/api.md'), true)
-  assert.equal(await exists('docs/api/deep_dir/readme.md'), true)
+  assert.deepEqual(docs.children.map((node) => [node.path, node.children.length, node.readOnly]), [['docs/api', 1, undefined], ['docs/my-api', 1, true]])
+  await movePage('docs/api', 'docs/api2')
+  assert.equal(await exists('docs/api2.md'), true)
+  assert.equal(await exists('docs/api2/child.md'), true)
 })
 
 test('tasks see boards inside virtual folders', async () => {

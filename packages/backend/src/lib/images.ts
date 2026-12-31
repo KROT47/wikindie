@@ -5,7 +5,7 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import matter from 'gray-matter'
 import { AppError, notFound } from './errors.js'
-import { SPACE_DIR, normalizePagePath, parseSections, readPageMarkdownByPath, resolvePageStoragePath, safePath } from './files.js'
+import { SPACE_DIR, isReadOnlyFile, isReadOnlyPage, normalizePagePath, parseSections, readPageMarkdownByPath, resolvePageStoragePath, safePath } from './files.js'
 import { imageUrls, linkedUrls, rewriteImageUrls } from './imageLinks.js'
 import { ATTACHMENTS_DIR, isAttachmentPath, isImagePath, literalPath, relativeImageUrl, resolveImagePath } from './imagePaths.js'
 import { markdownFiles } from './resave.js'
@@ -192,6 +192,7 @@ const errorText = (error: unknown) => (error instanceof Error ? error.message.sp
 
 async function adopt(pagePath: string, isBusy: (path: string) => boolean): Promise<AdoptResult> {
   const result: AdoptResult = { moved: [], skipped: [], written: 0, retry: false }
+  if (await isReadOnlyPage(pagePath)) return result
   const page = await resolvePageStoragePath(pagePath)
   const { frontmatter } = await readPageMarkdownByPath(page.relativePath, false)
   const sections = parseSections(frontmatter).map((section) => `${page.pagePath}/${section.path}`.replace(/\/+/g, '/'))
@@ -317,6 +318,7 @@ export async function followMove(from: string, to: string) {
   const moved = (file: string, source: string, target: string) => (file === source || file.startsWith(`${source}/`) ? target + file.slice(source.length) : file)
   for (const file of await markdownFiles()) {
     try {
+      if (await isReadOnlyFile(file)) continue
       const raw = await read(file)
       const before = moved(file, to, from)
       const next = rewriteFile(raw, (url) => {

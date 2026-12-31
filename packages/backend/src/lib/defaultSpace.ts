@@ -612,6 +612,20 @@ Use this checklist during the first setup pass.
 `,
   },
   {
+    // Its folders have no `_Index.md` on purpose: they are shown as pages that can only be viewed.
+    relativePath: 'Workspace/imported-docs/api_guide/readme.md',
+    frontmatter: { id: 'pg_00000000000000000000000000000001' },
+    content: `# Read me
+
+This file lies in \`imported-docs/api_guide\`, two folders without an \`_Index.md\`, like documentation
+copied from a code repository.
+
+- The folders keep their place in the tree. Each is a page holding only a heading made from its name.
+- The folders and the files in them can only be viewed in Wikindie. Edit them on disk.
+- Add an \`_Index.md\` to a folder to make it an ordinary page that can be edited.
+`,
+  },
+  {
     relativePath: 'Workspace/Projects/_Index.md',
     frontmatter: { title: 'Projects', icon: 'project' },
     content: `# Projects

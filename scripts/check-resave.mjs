@@ -214,8 +214,10 @@ describe('resaveAll', () => {
     await put('.wikindie/hidden.md', uglyTable)
     await put('schema.dbml', uglyTable)
 
-    assert.deepEqual(await resaveAll(), { resaved: 4, unchanged: 0, skipped: [] })
-    for (const [name, title] of [['Page.md', 'Page'], ['Dir/_Index.md', 'Dir'], ['plain/Loose.md', 'Loose']]) assert.equal(await get(name), titled(title) + neatTable)
+    // `plain` has no `_Index.md`, so what is in it can only be viewed.
+    assert.deepEqual(await resaveAll(), { resaved: 3, unchanged: 0, skipped: [{ path: 'plain/Loose.md', reason: 'It is in a folder without _Index.md' }] })
+    for (const [name, title] of [['Page.md', 'Page'], ['Dir/_Index.md', 'Dir']]) assert.equal(await get(name), titled(title) + neatTable)
+    assert.equal(await get('plain/Loose.md'), uglyTable)
     assert.equal(await get('Dir/_sections/notes.md'), neatTable)
     assert.equal(await get('.wikindie/hidden.md'), uglyTable)
     assert.equal(await get('schema.dbml'), uglyTable)

@@ -252,6 +252,8 @@ describe('moving images to attachments', () => {
   })
 
   test('steps up are corrected for an attachment that exists', async () => {
+    await put('a/_Index.md', page(7, 'x'))
+    await put('a/b/_Index.md', page(8, 'x'))
     await put('a/b/C.md', page(1, `![x](../${attachments(1)}/x.png) ![y](../${attachments(1)}/y.png)`))
     await put(`${attachments(1)}/x.png`, 'x')
     const result = await adoptPageImages('a/b/C')
@@ -313,6 +315,7 @@ describe('moving images to attachments', () => {
     const old = `/api/attachments/${upload}`
     await put(`.wikindie/attachments/${upload}/image (7).png`, 'x')
     await put(`.wikindie/attachments/${upload}/f.pdf`, 'x')
+    await put('a/_Index.md', page(7, 'x'))
     await put('a/B.md', page(1, 'x'))
     const kept = `![gone](/api/attachments/pg_${'1'.repeat(32)}/att_${'b'.repeat(32)}/x.png) [f](${old}/f.pdf) \`![x](${old}/image%20(7).png)\``
     const saved = await writePage('a/B', `![x](${old}/image%20\\(7\\).png#w=300) ${kept}\n`, {})
@@ -339,6 +342,7 @@ describe('moving images to attachments', () => {
 
   test('all pages at once', async () => {
     await put('A.md', page(1, '![x](./x.png)'))
+    await put('b/_Index.md', page(7, 'x'))
     await put('b/C.md', page(2, '![x](../x.png) ![n](./none.png)'))
     await put('Broken.md', '---\na: [\n---\n![x](./x2.png)\n')
     await put('x.png', 'x')
@@ -391,6 +395,7 @@ describe('moving pages', () => {
   })
 
   test('a page that becomes a folder', async () => {
+    await put('a/_Index.md', page(7, 'x'))
     await put('a/B.md', page(1, `![x](../${attachments(1)}/x.png)`))
     await put(`${attachments(1)}/x.png`, 'x')
     await createChildPage('a/B', 'Child')

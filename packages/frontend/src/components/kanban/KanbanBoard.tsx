@@ -60,6 +60,7 @@ export function KanbanBoard({
   initial,
   title,
   icon,
+  readOnly,
   frontmatter,
   onPageChange,
 }: {
@@ -68,6 +69,7 @@ export function KanbanBoard({
   title?: string
   icon?: string
   frontmatter?: Record<string, unknown>
+  readOnly?: boolean
   onPageChange?: (page: PageBundle) => void
 }) {
   const navigate = useNavigate()
@@ -81,7 +83,7 @@ export function KanbanBoard({
   const labelFilter = useTaskFiltersStore((state) => state.labelFilter)
   const stateFilter = useTaskFiltersStore((state) => state.stateFilter)
   const searchPattern = useTaskFiltersStore((state) => state.searchPattern)
-  const mayWrite = canWrite(role)
+  const mayWrite = canWrite(role) && !readOnly
   const showAssignees = !isGuestMode
   const { openTasks } = useMobileTaskPanel()
   const [board, setBoard] = useState(initial)

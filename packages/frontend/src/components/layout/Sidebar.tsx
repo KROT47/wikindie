@@ -117,8 +117,8 @@ export function Sidebar({
   const selectedPath = useMemo(() => canonicalPagePath(pagePathFromLocation(location.pathname)), [location.pathname])
   const selectedNode = useMemo(() => {
     const node = selectedPath ? findTreeNode(tree, selectedPath) : undefined
-    // Nothing can be created inside a schema file.
-    return node?.type === 'dbml' ? undefined : node
+    // Nothing can be created inside a schema file or in what can only be viewed.
+    return node?.type === 'dbml' || node?.readOnly ? undefined : node
   }, [selectedPath, tree])
 
   const refreshTree = async () => setTree((await api.tree()).tree)

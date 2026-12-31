@@ -20,6 +20,8 @@ export interface TreeNode {
   index?: boolean
   /** A folder without `_Index.md`. */
   virtual?: boolean
+  /** In a folder without `_Index.md`, or that folder itself: it can only be viewed. */
+  readOnly?: boolean
   type: 'page' | 'board' | 'dbml'
   /** A `.dbml` file marked `@generated`: it cannot be edited, moved or deleted. */
   generated?: boolean
@@ -32,6 +34,7 @@ export interface DbmlDocument {
   source: string
   version: string
   generated: boolean
+  readOnly?: boolean
   model: DbmlModel | null
   errors: DbmlError[]
   layout: DbmlLayout
@@ -59,8 +62,10 @@ export interface PageBundle extends MarkdownFile {
   id: string
   path: string
   index?: boolean
-  /** A folder without `_Index.md`: it has no id and no file until it is saved. */
+  /** A folder without `_Index.md`: it has no id and no file. */
   virtual?: boolean
+  /** In a folder without `_Index.md`, or that folder itself: it can only be viewed. */
+  readOnly?: boolean
   type: 'page' | 'board'
   diskSizeBytes: number
   sections: PageSection[]

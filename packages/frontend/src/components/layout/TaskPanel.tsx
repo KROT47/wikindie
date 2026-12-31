@@ -6,6 +6,7 @@ import { cardTypeLabel } from '../../lib/cardType'
 import { isDoneColumn } from '../../lib/kanban'
 import { pageUrl } from '../../lib/paths'
 import { priorityColor, priorityDotClass, priorityLabel, priorityRank } from '../../lib/priority'
+import { findTreeNode } from '../../lib/paths'
 import { canWrite, useAuthStore, useFilesStore, useGuestMode, useTaskFiltersStore } from '../../lib/store'
 import { compileSearchRegex, hasAppliedFilters, hasFilterValues, matchesBoardSearch, matchesTaskInfoFilters, type TaskFilterValues } from '../../lib/taskFilters'
 import type { WikiEvent } from '../../lib/websocket'
@@ -71,7 +72,8 @@ export function TaskPanel({
   const [creatingBoard, setCreatingBoard] = useState(false)
   const role = useAuthStore((state) => state.role)
   const isGuestMode = useGuestMode()
-  const mayWrite = canWrite(role)
+  const readOnly = useFilesStore((state) => Boolean(findTreeNode(state.tree, pagePath)?.readOnly))
+  const mayWrite = canWrite(role) && !readOnly
   const showAssignees = !isGuestMode
   const setTree = useFilesStore((state) => state.setTree)
   const priorityFilter = useTaskFiltersStore((state) => state.priorityFilter)
@@ -815,7 +817,7 @@ function EmptyBoardsState({
           </button>
         </form>
       ) : (
-        <p className="mt-3 rounded-md border border-border bg-card p-2.5 text-sm text-text-muted">You have read-only access, so board creation is unavailable.</p>
+        <p className="mt-3 rounded-md border border-border bg-card p-2.5 text-sm text-text-muted">This page can only be viewed, so boards cannot be created here.</p>
       )}
     </div>
   )

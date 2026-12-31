@@ -7,7 +7,7 @@ import { parseDbml, type DbmlParseResult } from './dbml.js'
 import { applyGroups } from './dbmlGroups.js'
 import { layoutPath, mergeLayout, parseChange, parseLayout, readLayout, serializeLayout, writeLayout, type DbmlLayout } from './dbmlLayout.js'
 import { AppError, notFound } from './errors.js'
-import { deleteItem, ensureMoveTargetParent, moveItem, safePath } from './files.js'
+import { deleteItem, ensureMoveTargetParent, isReadOnlyDir, moveItem, readOnlyError, safePath } from './files.js'
 
 export const GENERATED_MARKER = '@generated'
 
@@ -16,6 +16,8 @@ export interface DbmlDocument extends DbmlParseResult {
   /** Hash of the source, sent back on save to detect changes made on disk. */
   version: string
   generated: boolean
+  /** The file is in a folder without `_Index.md`, so nothing about it is saved. */
+  readOnly?: boolean
   layout: DbmlLayout
   /** Why the layout file could not be used; positions are then not saved. */
   layoutError?: string
@@ -102,7 +104,9 @@ export async function readDbmlDocument(input: string): Promise<DbmlDocument> {
   const { model, errors } = cached.result
   // Groups taken from the schema reach the file with the next saved change.
   const grouped = model ? applyGroups(model, layout) : { model, layout, conflict: undefined }
+  const readOnly = await isReadOnlyDir(folderOf(relativePath))
   return {
+    ...(readOnly ? { readOnly } : {}),
     source,
     version,
     generated: hasGeneratedMarker(source),
@@ -127,6 +131,7 @@ export async function saveDbmlLayout(input: string, body: unknown) {
   const change = parseChange(body)
   const relativePath = dbmlPath(input)
   return inTurn(relativePath, async () => {
+    await assertWritable(relativePath)
     const { model, layout, layoutError } = await readDbmlDocument(relativePath)
     // Cleaning up against a schema that did not parse would drop every position.
     if (!model) throw new AppError(422, 'The schema has errors, so positions were not saved')
@@ -140,8 +145,13 @@ export async function saveDbmlLayout(input: string, body: unknown) {
 /** Only tools outside Wikindie may protect a file, so typed markers lose their `@`. */
 const withoutMarker = (source: string) => source.replace(/@+(?=generated)/g, '')
 
+async function assertWritable(relativePath: string) {
+  if (await isReadOnlyDir(folderOf(relativePath))) throw readOnlyError()
+}
+
 /** Reads the file on disk: what the client sent says nothing about protection. */
 async function readEditable(relativePath: string) {
+  await assertWritable(relativePath)
   const source = await readDbmlSource(relativePath)
   if (hasGeneratedMarker(source)) throw new AppError(403, 'This file is @generated, so it cannot be changed here')
   return source
@@ -180,6 +190,7 @@ export async function moveDbml(input: string, newInput: string) {
     await readEditable(from)
     if (from === to) return
     if ((await isTaken(to, from)) || (await isTaken(layoutPath(to), layoutPath(from)))) throw new AppError(409, 'A file with that name already exists')
+    await assertWritable(to)
     const folder = folderOf(to)
     if (folder && folder !== folderOf(from)) {
       // A folder without a page of its own is a fine home for a schema.

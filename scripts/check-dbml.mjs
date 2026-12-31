@@ -47,6 +47,8 @@ async function put(relativePath, content) {
   const full = path.join(space, relativePath)
   await fs.mkdir(path.dirname(full), { recursive: true })
   await fs.writeFile(full, content)
+  // A schema can be changed only in a folder with an index.
+  if (full.endsWith('.dbml')) await fs.writeFile(path.join(path.dirname(full), '_Index.md'), 'x', { flag: 'wx' }).catch(() => {})
 }
 
 const status = (code) => (error) => error.status === code
@@ -649,6 +651,8 @@ describe('saving positions', () => {
   const layoutFile = `${file}.wikindie.json`
   const written = () => fs.readFile(path.join(space, layoutFile), 'utf8')
   const save = async (change, layout, source = schema) => {
+    // Without an index the folder could only be viewed.
+    await put('Save/_Index.md', 'x')
     await put(file, source)
     if (layout === null) await fs.rm(path.join(space, layoutFile), { force: true })
     else if (layout !== undefined) await put(layoutFile, typeof layout === 'string' ? layout : JSON.stringify(layout))
@@ -695,7 +699,7 @@ describe('saving positions', () => {
         '',
       ].join('\n'),
     )
-    assert.deepEqual((await fs.readdir(path.join(space, 'Save'))).sort(), ['s.dbml', 's.dbml.wikindie.json'])
+    assert.deepEqual((await fs.readdir(path.join(space, 'Save'))).sort(), ['_Index.md', 's.dbml', 's.dbml.wikindie.json'])
   })
 
   test('starts a new file when there is none', async () => {

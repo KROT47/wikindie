@@ -30,6 +30,9 @@ function openStateKey(path: string) {
 
 let suppressRevealPath: string | null = null
 
+/** Deleting a page would delete the folders under it that can only be viewed. */
+const holdsReadOnly = (node: TreeNode): boolean => Boolean(node.children?.some((child) => child.readOnly || holdsReadOnly(child)))
+
 export function persistCollapsedPageTree(nodes: TreeNode[]) {
   for (const node of nodes) {
     if (!node.children?.length) continue
@@ -116,13 +119,14 @@ export function TreeItem({
   const location = useLocation()
   const role = useAuthStore((state) => state.role)
   const repoPath = useRuntimeConfigStore((state) => state.config?.repoPath)
-  const mayWrite = canWrite(role)
-  const mayDelete = canDelete(role)
+  // What lies in a folder without `_Index.md` can only be viewed.
+  const mayWrite = canWrite(role) && !node.readOnly
+  const mayDelete = canDelete(role) && !node.readOnly
   // Schema files have no frontmatter, so they take no order and hold no pages.
   const isSchema = node.type === 'dbml'
   // An `@generated` schema belongs to its generator: no rename, move or delete.
   const mayMove = mayWrite && !node.generated
-  const mayRemove = mayDelete && !node.generated
+  const mayRemove = mayDelete && !node.generated && !holdsReadOnly(node)
   const move = (from: string, to: string) => moveDragged({ type: node.type, path: from }, to)
 
   const cancelRename = useCallback(() => {
@@ -233,7 +237,7 @@ export function TreeItem({
     const newPath = joinPath(targetParent, basename(payload.path))
     if (newPath !== payload.path && siblings.some((item) => item.path === newPath)) return
 
-    const orderedPaths = siblings.filter((item) => item.type !== 'dbml').map((item) => item.path).filter((path) => path !== payload.path && path !== newPath)
+    const orderedPaths = siblings.filter((item) => item.type !== 'dbml' && !item.readOnly).map((item) => item.path).filter((path) => path !== payload.path && path !== newPath)
     const targetIndex = orderedPaths.indexOf(node.path)
     if (targetIndex < 0) return
     orderedPaths.splice(mode === 'before' ? targetIndex : targetIndex + 1, 0, newPath)

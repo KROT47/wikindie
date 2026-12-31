@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises'
 import { isDeepStrictEqual } from 'node:util'
 import matter from 'gray-matter'
-import { AGENT_INSTRUCTIONS_PATH, joinStoragePath, pageTitleFromPath, safePath } from './files.js'
+import { AGENT_INSTRUCTIONS_PATH, joinStoragePath, pageTitleFromPath, safePath, isReadOnlyFile } from './files.js'
 import { adoptAllImages, type AdoptResult } from './images.js'
 import { parseKanban, serializeKanban } from './kanban.js'
 import { formatMarkdown } from './markdownFormat.js'
@@ -96,6 +96,10 @@ async function resaveFiles(): Promise<ResaveResult> {
   const result: ResaveResult = { resaved: 0, unchanged: 0, skipped: [], images: { moved, skipped, written } }
   for (const relativePath of await markdownFiles()) {
     try {
+      if (await isReadOnlyFile(relativePath)) {
+        result.skipped.push({ path: relativePath, reason: 'It is in a folder without _Index.md' })
+        continue
+      }
       const raw = await fs.readFile(safePath(relativePath), 'utf8')
       const formatted = formatFile(raw, relativePath)
       if (formatted === raw) {

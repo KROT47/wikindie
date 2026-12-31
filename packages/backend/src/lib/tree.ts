@@ -13,6 +13,8 @@ export interface TreeNode {
   index?: boolean
   /** A folder without `_Index.md`. */
   virtual?: boolean
+  /** In a folder without `_Index.md`, or that folder itself. */
+  readOnly?: boolean
   type: 'page' | 'board' | 'dbml'
   generated?: boolean
   icon?: string
@@ -52,14 +54,15 @@ export function withoutDbml(nodes: TreeNode[]): TreeNode[] {
 }
 
 /** The pages of a folder named as a leaf page and lacking an index of its own. */
-async function leafChildren(pagePath: string, siblings: Dirent[]) {
+async function leafChildren(pagePath: string, siblings: Dirent[], readOnly: boolean) {
   const name = displayNameFromPath(pagePath)
   if (!siblings.some((entry) => entry.isDirectory() && entry.name === name && name !== '_sections')) return []
   if (await fs.stat(safePath(`${pagePath}/_Index.md`)).then(() => true, () => false)) return []
-  return buildTree(pagePath)
+  return buildTree(pagePath, readOnly)
 }
 
-export async function buildTree(relativePath = ''): Promise<TreeNode[]> {
+export async function buildTree(relativePath = '', readOnly = false): Promise<TreeNode[]> {
+  const locked = readOnly ? { readOnly } : {}
   const dir = safePath(relativePath)
   const entries = await fs.readdir(dir, { withFileTypes: true })
 
@@ -89,17 +92,17 @@ export async function buildTree(relativePath = ''): Promise<TreeNode[]> {
           children,
         })
       } catch {
-        const children = await buildTree(rel)
         // Beside a page of the same name the folder holds that page's children.
-        const leaf = entries.some((other) => other.isFile() && other.name === `${entry.name}.md`)
-        if (!leaf && children.length) nodes.push({ name: entry.name, title: folderTitle(entry.name), path: rel, index: true, virtual: true, type: 'page', children })
+        if (entries.some((other) => other.isFile() && other.name === `${entry.name}.md`)) continue
+        const children = await buildTree(rel, true)
+        if (children.length) nodes.push({ name: entry.name, title: folderTitle(entry.name), path: rel, index: true, virtual: true, readOnly: true, type: 'page', children })
       }
       continue
     }
 
     if (entry.isFile() && entry.name.endsWith('.dbml')) {
       const source = await fs.readFile(safePath(rel), 'utf8').catch(() => '')
-      nodes.push({ name: entry.name, title: entry.name, path: rel, index: false, type: 'dbml', generated: hasGeneratedMarker(source), children: [] })
+      nodes.push({ name: entry.name, title: entry.name, path: rel, index: false, type: 'dbml', generated: hasGeneratedMarker(source), ...locked, children: [] })
       continue
     }
 
@@ -118,7 +121,8 @@ export async function buildTree(relativePath = ''): Promise<TreeNode[]> {
       type: frontmatter.kanban === true ? 'board' : 'page',
       icon: typeof frontmatter.icon === 'string' ? frontmatter.icon : undefined,
       ...(order !== undefined ? { order } : {}),
-      children: await leafChildren(pagePath, entries),
+      ...locked,
+      children: await leafChildren(pagePath, entries, readOnly),
     })
   }
 

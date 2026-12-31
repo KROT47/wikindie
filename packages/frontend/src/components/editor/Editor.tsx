@@ -80,8 +80,8 @@ export function Editor({
   const scrolledKey = useRef('')
   const tree = useFilesStore((state) => state.tree)
   const role = useAuthStore((state) => state.role)
-  const mayWrite = canWrite(role)
-  const mayDelete = canDelete(role)
+  const mayWrite = canWrite(role) && !page.readOnly
+  const mayDelete = canDelete(role) && !page.readOnly
   const { openTasks } = useMobileTaskPanel()
   const [content, setContent] = useState(page.content)
   const [savedContent, setSavedContent] = useState(page.content)
@@ -238,18 +238,6 @@ export function Editor({
   // Images next to the page move to its attachments. Do that before the editor
   // opens, or its autosave would bring the old links back.
   const startEditing = async (open: () => void) => {
-    // A folder gets its index file when it is edited: uploads need the page id.
-    if (page.virtual) {
-      localWriteEventsToIgnore.current += 1
-      try {
-        const updated = await api.writePage(page.path, content, frontmatter)
-        openAfterLoad.current = open
-        onPageChange(updated)
-      } catch {
-        localWriteEventsToIgnore.current -= 1
-      }
-      return
-    }
     if (!editing && !editingSection && status === 'saved') {
       try {
         const { written, page: updated } = await api.movePageImages(page.path)

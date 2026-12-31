@@ -31,7 +31,7 @@ export function DbmlPage({ path }: { path: string }) {
     else localStorage.setItem(viewKey, name)
   }
 
-  const mayWrite = canWrite(useAuthStore((state) => state.role))
+  const mayWrite = canWrite(useAuthStore((state) => state.role)) && !doc?.readOnly
   const [saveError, setSaveError] = useState('')
   // While positions are being saved, what is on disk lags behind the screen.
   const saving = useRef(0)

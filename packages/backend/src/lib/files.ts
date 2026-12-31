@@ -39,8 +39,10 @@ export interface PageSection {
 }
 
 export interface PageBundle extends MarkdownFile {
-  /** A folder without `_Index.md`: it has no id and no file until it is saved. */
+  /** A folder without `_Index.md`: it has no id and no file. */
   virtual?: boolean
+  /** In a folder without `_Index.md`, or that folder itself. */
+  readOnly?: boolean
   id: string
   path: string
   index: boolean
@@ -214,6 +216,45 @@ async function holdsPages(dirPath: string): Promise<boolean> {
   return false
 }
 
+/**
+ * Whether what lies in this folder can only be viewed: it, or a folder above it,
+ * has no `_Index.md`. A folder beside a page of its name follows that page.
+ */
+export async function isReadOnlyDir(dirPath: string): Promise<boolean> {
+  if (!dirPath || dirPath === '.') return false
+  if (await exists(pageToIndexPath(dirPath))) return false
+  if (!(await exists(pageToLeafPath(dirPath))) && (await holdsPages(dirPath))) return true
+  return isReadOnlyDir(pageParent(dirPath))
+}
+
+export async function isReadOnlyPage(pagePath: string) {
+  const normalized = normalizePagePath(pagePath)
+  if (!normalized || (await exists(pageToIndexPath(normalized)))) return false
+  return (await isVirtualFolder(normalized)) || isReadOnlyDir(pageParent(normalized))
+}
+
+/** A Markdown file of a page or of one of its sections. */
+export function isReadOnlyFile(relativePath: string) {
+  return isReadOnlyPage(relativePath.match(/^(.+?)\/_sections\//)?.[1] ?? relativePath)
+}
+
+export const readOnlyError = () => new AppError(403, 'A folder without _Index.md and its files can only be viewed')
+
+async function assertWritablePage(pagePath: string) {
+  if (await isReadOnlyPage(pagePath)) throw readOnlyError()
+}
+
+/** Whether a folder somewhere under this one can only be viewed. */
+async function holdsReadOnly(dirPath: string): Promise<boolean> {
+  const entries = await fs.readdir(safePath(dirPath), { withFileTypes: true }).catch(() => [])
+  for (const entry of entries) {
+    if (!entry.isDirectory() || entry.name.startsWith('.') || entry.name === '_sections') continue
+    const child = joinStoragePath(dirPath, entry.name)
+    if ((await isReadOnlyDir(child)) || (await holdsReadOnly(child))) return true
+  }
+  return false
+}
+
 async function readMarkdownByPath(relativePath: string): Promise<MarkdownFile> {
   const raw = await fs.readFile(safePath(relativePath), 'utf8')
   const parsed = matter(raw)
@@ -231,7 +272,11 @@ async function writeMarkdownByPath(relativePath: string, content: string, frontm
 export async function readPageMarkdownByPath(relativePath: string, persistId = true): Promise<MarkdownFile & { id: string }> {
   const file = await readMarkdownByPath(relativePath)
   const nextFrontmatter = withStablePageId(file.frontmatter)
-  if (persistId && nextFrontmatter.id !== file.frontmatter.id) await writeMarkdownByPath(relativePath, file.content, nextFrontmatter)
+  if (persistId && nextFrontmatter.id !== file.frontmatter.id) {
+    // A file that can only be viewed is not given an id: it stays as it is.
+    if (await isReadOnlyFile(relativePath)) return { content: file.content, frontmatter: file.frontmatter, id: pageIdFromFrontmatter(file.frontmatter) ?? '' }
+    await writeMarkdownByPath(relativePath, file.content, nextFrontmatter)
+  }
   return { content: file.content, frontmatter: nextFrontmatter, id: String(nextFrontmatter.id) }
 }
 
@@ -258,7 +303,7 @@ async function ensurePageContainer(pagePath: string) {
   if (!normalized) return
 
   const indexPath = pageToIndexPath(normalized)
-  if ((await exists(indexPath)) || (await isVirtualFolder(normalized))) return
+  if (await exists(indexPath)) return
 
   const leafPath = pageToLeafPath(normalized)
   if (await exists(leafPath)) {
@@ -283,7 +328,8 @@ export async function ensureMoveTargetParent(parentPath: string) {
   const normalized = normalizePagePath(parentPath)
   if (!normalized) return
   const indexPath = pageToIndexPath(normalized)
-  if ((await exists(indexPath)) || (await isVirtualFolder(normalized))) return
+  await assertWritablePage(normalized)
+  if (await exists(indexPath)) return
   const leafPath = pageToLeafPath(normalized)
   if (await exists(leafPath)) {
     await ensurePageContainer(normalized)
@@ -327,13 +373,13 @@ async function writeIfMissing(file: DefaultSpaceFile) {
 }
 
 /**
- * `npm run dev` always has the example schemas and code to look at, restored if deleted.
+ * `npm run dev` always has the examples of schemas, code and a read-only folder to look at, restored if deleted.
  * Built servers and a workspace chosen with SPACE_DIR are never added to.
  */
 async function keepDevelopmentExamples() {
   const fromSource = import.meta.url.endsWith('.ts')
   if (!fromSource || process.env.NODE_ENV === 'production' || process.env.SPACE_DIR) return
-  await Promise.all(defaultSpaceFiles.filter((file) => file === defaultCodeExamples || file.relativePath.endsWith('.dbml')).map(writeIfMissing))
+  await Promise.all(defaultSpaceFiles.filter((file) => file === defaultCodeExamples || file.relativePath.endsWith('.dbml') || file.relativePath.startsWith('Workspace/imported-docs/')).map(writeIfMissing))
 }
 
 async function seedEmptySpace() {
@@ -375,13 +421,14 @@ export async function writeMarkdown(
 
 function virtualPage(pagePath: string): PageBundle {
   const title = folderTitle(pageTitleFromPath(pagePath))
-  return { id: '', path: pagePath, index: true, virtual: true, type: 'page', content: `# ${title}\n`, frontmatter: { title }, diskSizeBytes: 0, sections: [] }
+  return { id: '', path: pagePath, index: true, virtual: true, readOnly: true, type: 'page', content: `# ${title}\n`, frontmatter: { title }, diskSizeBytes: 0, sections: [] }
 }
 
 export async function readPage(pagePath: string): Promise<PageBundle> {
   const resolved = await resolvePageStoragePath(pagePath)
   if (resolved.virtual) return virtualPage(resolved.pagePath)
   const page = await readPageMarkdownByPath(resolved.relativePath)
+  const readOnly = await isReadOnlyPage(resolved.pagePath)
   const sections = parseSections(page.frontmatter)
   const pageDiskSizeBytes = await markdownFileSize(resolved.relativePath)
 
@@ -392,6 +439,7 @@ export async function readPage(pagePath: string): Promise<PageBundle> {
         const file = await readMarkdown(relativeSectionPath)
         return { section: { ...section, content: file.content }, diskSizeBytes: await markdownFileSize(relativeSectionPath) }
       } catch {
+        if (readOnly) return { section: { ...section, content: '' }, diskSizeBytes: 0 }
         await writeMarkdown(relativeSectionPath, `# ${section.title}\n`, {})
         return { section: { ...section, content: `# ${section.title}\n` }, diskSizeBytes: await markdownFileSize(relativeSectionPath) }
       }
@@ -404,6 +452,7 @@ export async function readPage(pagePath: string): Promise<PageBundle> {
     id: page.id,
     path: resolved.pagePath,
     index: resolved.index,
+    ...(readOnly ? { readOnly } : {}),
     type: page.frontmatter.kanban === true ? 'board' : 'page',
     diskSizeBytes: pageDiskSizeBytes + sectionDiskSizeBytes,
     sections: loadedSections.map((item) => item.section),
@@ -613,6 +662,7 @@ async function reconcilePageAttachments(page: PageBundle) {
 }
 
 export async function writePage(pagePath: string, content: string, frontmatter: Record<string, unknown> = {}) {
+  await assertWritablePage(pagePath)
   const resolved = await resolvePageStoragePath(pagePath, true)
   let currentFrontmatter: Record<string, unknown> | undefined
   try {
@@ -627,6 +677,7 @@ export async function writePage(pagePath: string, content: string, frontmatter: 
 }
 
 export async function writePageContent(pagePath: string, content: string) {
+  await assertWritablePage(pagePath)
   const resolved = await resolvePageStoragePath(pagePath, true)
   let currentFrontmatter: Record<string, unknown> = {}
   try {
@@ -643,6 +694,7 @@ export async function writePageContent(pagePath: string, content: string) {
 export async function createPage(pagePath: string, kanban = false, meta: CreatePageMeta = {}) {
   assertPagePath(pagePath)
   const normalized = normalizePagePath(pagePath)
+  await assertWritablePage(normalized)
   const board = defaultKanbanBoard()
   const icon = normalizeIcon(meta.icon)
   const frontmatter = withStablePageId({ ...(kanban ? defaultKanbanFrontmatter() : {}), ...(icon ? { icon } : {}) })
@@ -655,6 +707,7 @@ export async function createChildPage(parentPath: string, pageName: string, kanb
   const parent = normalizePagePath(parentPath)
   const childName = normalizePagePath(pageName).split('/').filter(Boolean).pop()
   if (!childName) throw new AppError(400, 'Invalid child name')
+  await assertWritablePage(parent)
   await ensurePageContainer(parent)
   const childPath = `${parent}/${childName}`
   await createPage(childPath, kanban, meta)
@@ -662,6 +715,7 @@ export async function createChildPage(parentPath: string, pageName: string, kanb
 }
 
 export async function updatePageMeta(pagePath: string, patch: Record<string, unknown>) {
+  await assertWritablePage(pagePath)
   const page = await readPage(pagePath)
   const nextFrontmatter: Record<string, unknown> = { ...page.frontmatter }
   for (const [key, value] of Object.entries(patch)) {
@@ -684,6 +738,7 @@ export async function updatePageMeta(pagePath: string, patch: Record<string, unk
 }
 
 export async function upsertSection(pagePath: string, sectionPath: string, sectionTitle: string, content: string) {
+  await assertWritablePage(pagePath)
   const page = await readPage(pagePath)
   const normalizedSectionPath = sectionPath.replaceAll('\\', '/').replace(/^\/+/, '')
   const sections = parseSections(page.frontmatter)
@@ -696,6 +751,7 @@ export async function upsertSection(pagePath: string, sectionPath: string, secti
 }
 
 export async function deleteSection(pagePath: string, sectionPath: string) {
+  await assertWritablePage(pagePath)
   const page = await readPage(pagePath)
   const normalizedSectionPath = sectionPath.replaceAll('\\', '/').replace(/^\/+/, '')
   const sections = parseSections(page.frontmatter).filter((section) => section.path !== normalizedSectionPath)
@@ -731,6 +787,8 @@ export async function movePage(fromPagePath: string, toPagePath: string) {
   if (to.startsWith(`${from}/`)) throw new AppError(400, 'Cannot move page into its own child')
   assertPagePath(from)
   assertPagePath(to)
+  await assertWritablePage(from)
+  await assertWritablePage(to)
 
   await ensureMoveTargetParent(pageParent(to))
 
@@ -752,11 +810,6 @@ export async function movePage(fromPagePath: string, toPagePath: string) {
       await moveItem(from, to)
       await followMove(from, to)
     }
-    return
-  }
-  if (await isVirtualFolder(from)) {
-    await moveItem(from, to)
-    await followMove(from, to)
     return
   }
   throw notFound('Page not found')
@@ -793,11 +846,13 @@ export async function deletePage(pagePath: string) {
   const normalized = normalizePagePath(pagePath)
   const indexPath = pageToIndexPath(normalized)
   const leafPath = pageToLeafPath(normalized)
+  await assertWritablePage(normalized)
 
   // Gather owning page ids (including descendants of an index page) before
   // deleting, so their attachments don't linger on disk as orphans.
   const pageIds = new Set<string>()
-  if ((await exists(indexPath)) || (await isVirtualFolder(normalized))) {
+  if (await exists(indexPath)) {
+    if (await holdsReadOnly(normalized)) throw new AppError(403, 'The page holds folders that can only be viewed, so it cannot be deleted here')
     await collectPageIdsUnder(normalized, pageIds)
     await deleteItem(normalized)
     await deleteAttachmentsForPageIds(pageIds)

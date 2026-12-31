@@ -2,7 +2,7 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { AppError, notFound } from './errors.js'
-import { isPageId, readPageById, safePath } from './files.js'
+import { isPageId, readOnlyError, readPageById, safePath } from './files.js'
 
 export interface AttachmentMeta {
   id: string
@@ -50,7 +50,7 @@ function attachmentUrl(pageId: string, attachmentId: string, filename: string) {
 
 async function assertPageExists(pageId: string) {
   if (!isPageId(pageId)) throw new AppError(400, 'Invalid page id')
-  await readPageById(pageId)
+  if ((await readPageById(pageId)).readOnly) throw readOnlyError()
 }
 
 export async function writeAttachment(pageId: string, input: { filename: string; contentType?: string; data: Buffer }): Promise<AttachmentMeta> {
